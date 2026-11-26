@@ -19,8 +19,8 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
-  final correo = TextEditingController(text: 'rosa.delgado@prestamosya.pe');
-  final clave = TextEditingController(text: '12345678');
+  final correo = TextEditingController();
+  final clave = TextEditingController();
 
   int _intentosFallidos = 0;
   int _segundosRestantes = 0;
@@ -29,7 +29,7 @@ class _LoginPageState extends State<LoginPage> {
   void _iniciarBloqueo() {
     _timerBloqueo?.cancel();
 
-    setState(() => _segundosRestantes = 20);
+    setState(() => _segundosRestantes = 30);
 
     _timerBloqueo = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) {
@@ -189,7 +189,7 @@ class _LoginPageState extends State<LoginPage> {
 
                         if (_intentosFallidos >= 5) {
                           _iniciarBloqueo();
-                          aviso(context, 'Cuenta bloqueada por 20 segundos');
+                          aviso(context, 'Cuenta bloqueada por 30 segundos');
                         } else if (e.statusCode == '400' ||
                             e.statusCode == '401') {
                           aviso(context, 'Correo o contraseña incorrectos');
@@ -484,7 +484,7 @@ class RecuperarPage extends StatefulWidget {
 }
 
 class _RecuperarPageState extends State<RecuperarPage> {
-  final correo = TextEditingController(text: 'rosa.delgado@prestamosya.pe');
+  final correo = TextEditingController();
   final codigo = TextEditingController();
   final clave = TextEditingController();
   bool enviado = false;
@@ -860,9 +860,16 @@ class HomePage extends StatelessWidget {
                   .trim() ??
               '';
 
-    final primero = nombreUsuario.isEmpty
-        ? 'bienvenido'
-        : nombreUsuario.split(RegExp(r'\s+')).first;
+    final partesNombre = nombreUsuario
+        .split(RegExp(r'\s+'))
+        .where((parte) => parte.isNotEmpty)
+        .toList();
+    final primero = partesNombre.isEmpty ? 'bienvenido' : partesNombre.first;
+    final inicialesUsuario = partesNombre.isEmpty
+        ? '?'
+        : partesNombre.length == 1
+            ? partesNombre.first[0].toUpperCase()
+            : (partesNombre[0][0] + partesNombre[1][0]).toUpperCase();
 
     final proximas = store.proximasCuotas.take(3).toList();
 
@@ -899,7 +906,7 @@ class HomePage extends StatelessWidget {
                   ),
                   (_) => false,
                 ),
-                child: AvatarIni(texto: store.iniciales, radio: 24),
+                child: AvatarIni(texto: inicialesUsuario, radio: 24),
               ),
             ],
           ),
@@ -1275,7 +1282,9 @@ class _PerfilPageState extends State<PerfilPage> {
 
   @override
   Widget build(BuildContext context) {
-    final nombrePerfil = store.nombre.trim();
+    final nombrePerfil = store.nombre.trim().isNotEmpty
+        ? store.nombre.trim()
+        : (Supabase.instance.client.auth.currentUser?.userMetadata?['nombre']?.toString().trim() ?? '');
     final ini = nombrePerfil
         .split(RegExp(r'\s+'))
         .where((parte) => parte.isNotEmpty)

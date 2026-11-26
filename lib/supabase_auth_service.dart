@@ -45,6 +45,33 @@ class SupabaseAuthService {
     return _client.auth.signOut();
   }
 
+  /// Verifica la contraseña actual contra Supabase Auth.
+  /// No compara contra la clave local del prototipo.
+  Future<void> verificarClaveActual({
+    required String correo,
+    required String clave,
+  }) async {
+    await _client.auth.signInWithPassword(
+      email: correo.trim().toLowerCase(),
+      password: clave,
+    );
+  }
+
+  /// Actualiza la contraseña de la cuenta autenticada.
+  Future<UserResponse> actualizarClave(String nuevaClave) {
+    return _client.auth.updateUser(
+      UserAttributes(password: nuevaClave),
+    );
+  }
+
+  /// Solicita el cambio de correo. Supabase envía un enlace de confirmación
+  /// según la configuración de Auth y sus plantillas de correo.
+  Future<UserResponse> solicitarCambioCorreo(String nuevoCorreo) {
+    return _client.auth.updateUser(
+      UserAttributes(email: nuevoCorreo.trim().toLowerCase()),
+    );
+  }
+
   /// Solicita un correo para recuperar la contraseña.
   Future<void> recuperarClave(String correo) {
     return _client.auth.resetPasswordForEmail(
