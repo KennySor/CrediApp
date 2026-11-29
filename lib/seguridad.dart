@@ -49,19 +49,9 @@ class _CambiarClavePageState extends State<CambiarClavePage> {
   final actual = TextEditingController();
   final nueva = TextEditingController();
   final repite = TextEditingController();
-  bool ver = false;
   bool cargando = false;
   int intentos = 0;
   int segundos = 0;
-
-  int _fuerza(String v) {
-    var s = 0;
-    if (v.length >= 8) s++;
-    if (RegExp(r'[A-Z]').hasMatch(v)) s++;
-    if (RegExp(r'\d').hasMatch(v)) s++;
-    if (RegExp(r'[^A-Za-z0-9]').hasMatch(v)) s++;
-    return s;
-  }
 
   Future<void> _guardar() async {
     if (cargando || segundos > 0 || !_form.currentState!.validate()) return;
@@ -113,28 +103,24 @@ class _CambiarClavePageState extends State<CambiarClavePage> {
 
   @override
   Widget build(BuildContext context) {
-    final f = _fuerza(nueva.text);
-    const colores = [Colors.grey, Colors.red, Colors.orange, Colors.amber, CrediColors.verde];
-    const textos = ['', 'Débil', 'Regular', 'Buena', 'Fuerte'];
-    final ojo = IconButton(icon: Icon(ver ? Icons.visibility_off : Icons.visibility),
-      onPressed: () => setState(() => ver = !ver));
     return Scaffold(
       appBar: barra('Cambiar contraseña'),
       body: Form(key: _form, child: ListView(padding: const EdgeInsets.all(16), children: [
-        Campo(label: 'Contraseña actual', controller: actual, obscure: !ver, suffixIcon: ojo,
+        CampoClave(label: 'Contraseña actual', controller: actual,
+          hint: 'Tu contraseña actual',
+          autofillHints: const [AutofillHints.password],
           validator: (v) => (v == null || v.isEmpty) ? 'Ingresa tu contraseña actual' : null),
-        Campo(label: 'Nueva contraseña', controller: nueva, obscure: !ver,
-          onChanged: (_) => setState(() {}),
+        CampoClave(label: 'Nueva contraseña', controller: nueva,
+          hint: 'Ej. Clave123!',
+          requisitos: true,
+          autofillHints: const [AutofillHints.newPassword],
           validator: (v) => vClaveNueva(v) ?? (v == actual.text ? 'Debe ser distinta a la actual' : null)),
-        if (nueva.text.isNotEmpty) ...[
-          LinearProgressIndicator(value: f / 4, color: colores[f], backgroundColor: const Color(0xFFE5E7EB)),
-          const SizedBox(height: 4),
-          Text('Seguridad: ${textos[f]}', style: const TextStyle(color: CrediColors.muted, fontSize: 12)),
-          const SizedBox(height: 14),
-        ],
-        Campo(label: 'Confirmar nueva contraseña', controller: repite, obscure: !ver,
+        CampoClave(label: 'Confirmar nueva contraseña', controller: repite,
+          hint: 'Repite la nueva contraseña',
+          autofillHints: const [AutofillHints.newPassword],
           validator: (v) => v != nueva.text ? 'Las contraseñas no coinciden' : null),
-        BotonVino(texto: segundos > 0 ? 'Bloqueado (${segundos}s)' : cargando ? 'Verificando...' : 'Actualizar contraseña',
+        BotonVino(texto: segundos > 0 ? 'Bloqueado (${segundos}s)' : 'Actualizar contraseña',
+          cargando: cargando,
           onPressed: cargando || segundos > 0 ? null : _guardar),
       ])),
     );
@@ -151,6 +137,9 @@ class _CambiarCorreoPageState extends State<CambiarCorreoPage> {
   final _form = GlobalKey<FormState>();
   final clave = TextEditingController();
   final nuevo = TextEditingController();
+  late final correoActualCtrl = TextEditingController(
+    text: Supabase.instance.client.auth.currentUser?.email ?? store.correo,
+  );
   bool cargando = false;
   bool enviado = false;
 
@@ -181,21 +170,27 @@ class _CambiarCorreoPageState extends State<CambiarCorreoPage> {
   }
 
   @override
-  void dispose() { clave.dispose(); nuevo.dispose(); super.dispose(); }
+  void dispose() { clave.dispose(); nuevo.dispose(); correoActualCtrl.dispose(); super.dispose(); }
 
   @override
   Widget build(BuildContext context) {
-    final correo = Supabase.instance.client.auth.currentUser?.email ?? store.correo;
+    final correo = correoActualCtrl.text;
     return Scaffold(
       appBar: barra('Cambiar correo'),
       body: Form(key: _form, child: ListView(padding: const EdgeInsets.all(16), children: [
-        Campo(label: 'Correo actual', controller: TextEditingController(text: correo), locked: true),
-        Campo(label: 'Contraseña actual', controller: clave, obscure: true, locked: enviado,
+        Campo(label: 'Correo actual', controller: correoActualCtrl, locked: true),
+        CampoClave(label: 'Contraseña actual', controller: clave, locked: enviado,
+          hint: 'Tu contraseña actual',
+          autofillHints: const [AutofillHints.password],
           validator: (v) => (v == null || v.isEmpty) ? 'Ingresa tu contraseña' : null),
         Campo(label: 'Nuevo correo electrónico', controller: nuevo, keyboard: TextInputType.emailAddress,
+          hint: 'nuevo@correo.com',
           locked: enviado,
+          autofillHints: const [AutofillHints.email],
           validator: (v) => vCorreo(v) ?? (v!.trim().toLowerCase() == correo.toLowerCase() ? 'Es el mismo correo actual' : null)),
-        if (!enviado) BotonVino(texto: cargando ? 'Enviando...' : 'Enviar verificación al nuevo correo',
+        if (!enviado) BotonVino(
+          texto: 'Enviar verificación al nuevo correo',
+          cargando: cargando,
           onPressed: cargando ? null : _enviar),
         if (enviado) const Padding(padding: EdgeInsets.only(top: 12),
           child: Text('Solicitud enviada. Abre el enlace recibido en el nuevo correo para confirmar el cambio. El correo de tu cuenta cambiará cuando confirmes la operación.')),

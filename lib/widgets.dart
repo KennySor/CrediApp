@@ -15,8 +15,11 @@ class Campo extends StatelessWidget {
     this.locked = false,
     this.validator,
     this.suffixIcon,
+    this.prefixIcon,
     this.onChanged,
     this.inputFormatters,
+    this.autofillHints,
+    this.hint,
   });
 
   final String label;
@@ -29,8 +32,11 @@ class Campo extends StatelessWidget {
   final bool locked;
   final String? Function(String?)? validator;
   final Widget? suffixIcon;
+  final Widget? prefixIcon;
   final ValueChanged<String>? onChanged;
   final List<TextInputFormatter>? inputFormatters;
+  final Iterable<String>? autofillHints;
+  final String? hint;
 
   @override
   Widget build(BuildContext context) {
@@ -46,13 +52,16 @@ class Campo extends StatelessWidget {
             obscureText: obscure,
             keyboardType: keyboard,
             inputFormatters: inputFormatters,
+            autofillHints: autofillHints,
             readOnly: readOnly || locked,
             onTap: onTap,
             validator: validator,
             onChanged: onChanged,
             style: TextStyle(color: locked ? CrediColors.muted : CrediColors.texto),
             decoration: InputDecoration(
+              hintText: hint,
               suffixText: suffix,
+              prefixIcon: prefixIcon,
               suffixIcon: locked ? const Icon(Icons.lock_outline, size: 20) : suffixIcon,
               fillColor: locked ? const Color(0xFFEEF0F4) : null,
             ),
@@ -63,24 +72,150 @@ class Campo extends StatelessWidget {
   }
 }
 
-class BotonVino extends StatelessWidget {
-  const BotonVino({super.key, required this.texto, required this.onPressed});
+class CampoClave extends StatefulWidget {
+  const CampoClave({
+    super.key,
+    required this.label,
+    required this.controller,
+    this.validator,
+    this.onChanged,
+    this.locked = false,
+    this.autofillHints,
+    this.hint,
+    this.requisitos = false,
+  });
 
-  final String texto;
-  final VoidCallback? onPressed;
+  final String label;
+  final TextEditingController controller;
+  final String? Function(String?)? validator;
+  final ValueChanged<String>? onChanged;
+  final bool locked;
+  final Iterable<String>? autofillHints;
+  final String? hint;
+  final bool requisitos;
+
+  @override
+  State<CampoClave> createState() => _CampoClaveState();
+}
+
+class _CampoClaveState extends State<CampoClave> {
+  bool _visible = false;
 
   @override
   Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Campo(
+          label: widget.label,
+          controller: widget.controller,
+          obscure: !_visible,
+          locked: widget.locked,
+          validator: widget.validator,
+          hint: widget.hint,
+          onChanged: (valor) {
+            if (widget.requisitos) setState(() {});
+            widget.onChanged?.call(valor);
+          },
+          autofillHints: widget.autofillHints,
+          prefixIcon: const Icon(Icons.lock_outline),
+          keyboard: _visible ? TextInputType.visiblePassword : TextInputType.text,
+          suffixIcon: IconButton(
+            tooltip: _visible ? 'Ocultar contraseña' : 'Mostrar contraseña',
+            onPressed: widget.locked ? null : () => setState(() => _visible = !_visible),
+            icon: Icon(_visible ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+          ),
+        ),
+        if (widget.requisitos) RequisitosClave(clave: widget.controller.text),
+      ],
+    );
+  }
+}
+
+class RequisitosClave extends StatelessWidget {
+  const RequisitosClave({super.key, required this.clave});
+
+  final String clave;
+
+  @override
+  Widget build(BuildContext context) {
+    final reglas = <(String, bool)>[
+      ('Mínimo 8 caracteres', clave.length >= 8),
+      ('Una letra mayúscula', RegExp(r'[A-Z]').hasMatch(clave)),
+      ('Un número', RegExp(r'\d').hasMatch(clave)),
+      ('Un símbolo, como ! @ #', RegExp(r'[^A-Za-z0-9]').hasMatch(clave)),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Tu contraseña debe tener:',
+            style: TextStyle(color: CrediColors.muted, fontSize: 12, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 6),
+          ...reglas.map((regla) {
+            final cumple = regla.$2;
+            final color = cumple ? CrediColors.verde : const Color(0xFF9CA3AF);
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Row(
+                children: [
+                  Icon(cumple ? Icons.check_circle : Icons.circle_outlined, size: 16, color: color),
+                  const SizedBox(width: 8),
+                  Text(
+                    regla.$1,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: cumple ? CrediColors.verde : CrediColors.muted,
+                      fontWeight: cumple ? FontWeight.w600 : FontWeight.w400,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+}
+
+class BotonVino extends StatelessWidget {
+  const BotonVino({
+    super.key,
+    required this.texto,
+    required this.onPressed,
+    this.cargando = false,
+  });
+
+  final String texto;
+  final VoidCallback? onPressed;
+  final bool cargando;
+
+  @override
+  Widget build(BuildContext context) {
+    final bloqueado = cargando || onPressed == null;
     return SizedBox(
       width: double.infinity,
       height: 52,
       child: FilledButton(
         style: FilledButton.styleFrom(
           backgroundColor: CrediColors.vino,
+          disabledBackgroundColor: const Color(0xFFC9A3B0),
+          disabledForegroundColor: Colors.white,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         ),
-        onPressed: onPressed,
-        child: Text(texto, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        onPressed: bloqueado ? null : onPressed,
+        child: cargando
+            ? const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white),
+              )
+            : Text(texto, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
       ),
     );
   }
