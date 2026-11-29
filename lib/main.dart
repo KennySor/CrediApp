@@ -45,6 +45,43 @@ Future<void> main() async {
   runApp(const CrediApp());
 }
 
+class PuertaApp extends StatefulWidget {
+  const PuertaApp({super.key});
+
+  @override
+  State<PuertaApp> createState() => _PuertaAppState();
+}
+
+class _PuertaAppState extends State<PuertaApp> {
+  Widget? _panel;
+
+  Widget _panelSiHaySesion() {
+    final correo = Supabase.instance.client.auth.currentUser?.email?.trim().toLowerCase();
+    if (correo == null || correo.isEmpty || !supabaseAuthService.tieneSesion) {
+      return const LoginPage();
+    }
+    return _panel ??= _abrirPanel(correo);
+  }
+
+  Widget _abrirPanel(String correo) {
+    seleccionarStoreParaUsuario(correo);
+    return ShellPage(
+      token: Supabase.instance.client.auth.currentSession?.accessToken,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: recuperacionPorCorreo,
+      builder: (context, _) {
+        if (recuperacionPorCorreo.value) return const NuevaClaveRecuperadaPage();
+        return _panelSiHaySesion();
+      },
+    );
+  }
+}
+
 bool _esEnlaceDeAuth(Uri uri) {
   final fragmento = Uri.splitQueryString(uri.fragment);
   bool tiene(String clave) =>
@@ -70,9 +107,7 @@ class CrediApp extends StatelessWidget {
               title: 'CrediAPP',
               debugShowCheckedModeBanner: false,
               theme: crediTheme(),
-              home: recuperacionPorCorreo.value
-                  ? const NuevaClaveRecuperadaPage()
-                  : const LoginPage(),
+              home: const PuertaApp(),
             );
           },
         );
