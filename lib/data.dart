@@ -586,6 +586,10 @@ class AppStore extends ChangeNotifier {
     p.observaciones.insert(0, texto);
     notifyListeners();
   }
+
+  void notificarCambios() {
+  notifyListeners();
+}
 }
 
 String soles(num valor) {

@@ -1031,7 +1031,7 @@ Future<void> _cargarDatosUsuarioIniciales() async {
     store.pagos..clear()..addAll(pagos);
     store.avisos..clear()..addAll(avisos);
     store.recordatorios..clear()..addAll(recordatorios);
-    store.notifyListeners();
+    store.notificarCambios();
   } catch (e, st) {
     debugPrint('Error al cargar datos de Supabase para el usuario: $e');
     debugPrintStack(stackTrace: st);
@@ -1719,7 +1719,7 @@ class _ClientesPageState extends State<ClientesPage> {
       store.clientes
         ..clear()
         ..addAll(cargados);
-      store.notifyListeners();
+      store.notificarCambios();
       setState(() { _cargando = false; _error = null; });
     } catch (e, stackTrace) {
       // Diagnóstico temporal: muestra en la terminal el error real de Supabase.
