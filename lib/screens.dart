@@ -19,9 +19,11 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
+  final _form = GlobalKey<FormState>();
   final correo = TextEditingController();
   final clave = TextEditingController();
 
+  bool _ingresando = false;
   int _intentosFallidos = 0;
   int _segundosRestantes = 0;
   Timer? _timerBloqueo;
@@ -66,6 +68,53 @@ class _LoginPageState extends State<LoginPage> {
     aviso(context, 'Ya puedes volver a iniciar sesión');
   }
 
+  Future<void> _entrar() async {
+    if (_ingresando || _segundosRestantes > 0) return;
+    if (!_form.currentState!.validate()) return;
+
+    setState(() => _ingresando = true);
+
+    try {
+      await supabaseAuthService.iniciarSesion(
+        correo: correo.text,
+        clave: clave.text,
+      );
+
+      if (!mounted) return;
+
+      _intentosFallidos = 0;
+      seleccionarStoreParaUsuario(correo.text);
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ShellPage(
+            token: Supabase.instance.client.auth.currentSession?.accessToken ?? '',
+          ),
+        ),
+      );
+    } on AuthException catch (e) {
+      if (!mounted) return;
+
+      clave.clear();
+      _intentosFallidos++;
+
+      if (_intentosFallidos >= 5) {
+        _iniciarBloqueo();
+        aviso(context, 'Cuenta bloqueada por 30 segundos');
+      } else if (e.statusCode == '400' || e.statusCode == '401') {
+        aviso(context, 'Correo o contraseña incorrectos');
+      } else {
+        aviso(context, 'No se pudo iniciar sesión. Inténtalo nuevamente.');
+      }
+    } catch (_) {
+      if (!mounted) return;
+      aviso(context, 'Error de conexión. Inténtalo nuevamente.');
+    } finally {
+      if (mounted) setState(() => _ingresando = false);
+    }
+  }
+
   @override
   void dispose() {
     _timerBloqueo?.cancel();
@@ -78,7 +127,11 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
-        child: ListView(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: ListView(
           padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
           children: [
             const Center(
@@ -122,91 +175,61 @@ class _LoginPageState extends State<LoginPage> {
               ),
             ),
             const SizedBox(height: 28),
-            Campo(
-              label: 'Correo electrónico',
-              controller: correo,
-              keyboard: TextInputType.emailAddress,
-            ),
-            Campo(label: 'Contraseña', controller: clave, obscure: true),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const RecuperarPage()),
-                ),
-                child: const Text(
-                  '¿Olvidaste tu contraseña?',
-                  style: TextStyle(color: CrediColors.vino),
+            Container(
+              padding: const EdgeInsets.fromLTRB(18, 22, 18, 18),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: const Color(0xFFE7E8EE)),
+              ),
+              child: Form(
+                key: _form,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Campo(
+                      label: 'Correo electrónico',
+                      controller: correo,
+                      hint: 'nombre@correo.com',
+                      keyboard: TextInputType.emailAddress,
+                      autofillHints: const [AutofillHints.email],
+                      prefixIcon: const Icon(Icons.mail_outline),
+                      validator: vCorreo,
+                    ),
+                    CampoClave(
+                      label: 'Contraseña',
+                      controller: clave,
+                      hint: 'Tu contraseña',
+                      autofillHints: const [AutofillHints.password],
+                      validator: (v) =>
+                          (v == null || v.isEmpty) ? 'Ingresa tu contraseña' : null,
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: _ingresando
+                            ? null
+                            : () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(builder: (_) => const RecuperarPage()),
+                                ),
+                        child: const Text(
+                          '¿Olvidaste tu contraseña?',
+                          style: TextStyle(color: CrediColors.vino),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    BotonVino(
+                      texto: _segundosRestantes > 0
+                          ? 'Bloqueado (${_segundosRestantes}s)'
+                          : 'Iniciar sesión',
+                      cargando: _ingresando,
+                      onPressed: _segundosRestantes > 0 || _ingresando ? null : _entrar,
+                    ),
+                  ],
                 ),
               ),
-            ),
-
-            BotonVino(
-              texto: _segundosRestantes > 0
-                  ? 'Bloqueado (${_segundosRestantes}s)'
-                  : 'Iniciar sesión',
-              onPressed: _segundosRestantes > 0
-                  ? null
-                  : () async {
-                      if (correo.text.trim().isEmpty || clave.text.isEmpty) {
-                        aviso(context, 'Ingresa correo y contraseña');
-                        return;
-                      }
-
-                      try {
-                        await supabaseAuthService.iniciarSesion(
-                          correo: correo.text,
-                          clave: clave.text,
-                        );
-
-                        if (!mounted) return;
-
-                        _intentosFallidos = 0;
-
-                        seleccionarStoreParaUsuario(correo.text);
-
-                        Navigator.pushReplacement(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => ShellPage(
-                              token:
-                                  Supabase
-                                      .instance
-                                      .client
-                                      .auth
-                                      .currentSession
-                                      ?.accessToken ??
-                                  '',
-                            ),
-                          ),
-                        );
-                      } on AuthException catch (e) {
-                        if (!mounted) return;
-
-                        clave.clear();
-                        _intentosFallidos++;
-
-                        if (_intentosFallidos >= 5) {
-                          _iniciarBloqueo();
-                          aviso(context, 'Cuenta bloqueada por 30 segundos');
-                        } else if (e.statusCode == '400' ||
-                            e.statusCode == '401') {
-                          aviso(context, 'Correo o contraseña incorrectos');
-                        } else {
-                          aviso(
-                            context,
-                            'No se pudo iniciar sesión. Inténtalo nuevamente.',
-                          );
-                        }
-                      } catch (_) {
-                        if (!mounted) return;
-                        aviso(
-                          context,
-                          'Error de conexión. Inténtalo nuevamente.',
-                        );
-                      }
-                    },
             ),
 
             const SizedBox(height: 18),
@@ -225,10 +248,12 @@ class _LoginPageState extends State<LoginPage> {
                   borderRadius: BorderRadius.circular(14),
                 ),
               ),
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const RegistroPage()),
-              ),
+              onPressed: _ingresando
+                  ? null
+                  : () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const RegistroPage()),
+                      ),
               child: const Text(
                 'Crear cuenta',
                 style: TextStyle(
@@ -239,7 +264,9 @@ class _LoginPageState extends State<LoginPage> {
             ),
           ],
         ),
-      ),
+            ),
+          ),
+        ),
     );
   }
 }
@@ -257,6 +284,7 @@ class _RegistroPageState extends State<RegistroPage> {
   final correo = TextEditingController();
   final telefono = TextEditingController();
   final clave = TextEditingController();
+  final confirma = TextEditingController();
 
   static const _claveNombre = 'registro_borrador_nombre';
   static const _claveCorreo = 'registro_borrador_correo';
@@ -396,6 +424,7 @@ class _RegistroPageState extends State<RegistroPage> {
     correo.dispose();
     telefono.dispose();
     clave.dispose();
+    confirma.dispose();
     super.dispose();
   }
 
@@ -405,7 +434,11 @@ class _RegistroPageState extends State<RegistroPage> {
       appBar: barra('Crear cuenta'),
       body: _recuperandoBorrador
           ? const Center(child: CircularProgressIndicator())
-          : Form(
+          : Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: Form(
               key: _form,
               child: ListView(
                 padding: const EdgeInsets.all(20),
@@ -424,11 +457,13 @@ class _RegistroPageState extends State<RegistroPage> {
                   Campo(
                     label: 'Nombre completo',
                     controller: nombre,
+                    hint: 'María López',
                     validator: vNombre,
                   ),
                   Campo(
                     label: 'Correo electrónico',
                     controller: correo,
+                    hint: 'nombre@correo.com',
                     keyboard: TextInputType.emailAddress,
                     validator: vCorreo,
                   ),
@@ -436,6 +471,7 @@ class _RegistroPageState extends State<RegistroPage> {
                   Campo(
                     label: 'Teléfono',
                     controller: telefono,
+                    hint: '987654321',
                     keyboard: TextInputType.phone,
 
                     validator: (v) {
@@ -453,25 +489,32 @@ class _RegistroPageState extends State<RegistroPage> {
                     },
                   ),
 
-                  Campo(
+                  CampoClave(
                     label: 'Contraseña',
                     controller: clave,
-                    obscure: true,
-                    validator: (v) {
-                      if (v == null || v.length < 8) {
-                        return 'La contraseña debe tener al menos 8 caracteres';
-                      }
-                      return null;
-                    },
+                    hint: 'Ej. Clave123!',
+                    requisitos: true,
+                    autofillHints: const [AutofillHints.newPassword],
+                    validator: vClaveNueva,
+                  ),
+                  CampoClave(
+                    label: 'Confirmar contraseña',
+                    controller: confirma,
+                    hint: 'Repite tu contraseña',
+                    autofillHints: const [AutofillHints.newPassword],
+                    validator: (v) => v != clave.text ? 'Las contraseñas no coinciden' : null,
                   ),
                   const SizedBox(height: 8),
                   BotonVino(
                     texto: _registrando ? 'Registrando...' : 'Registrar cuenta',
+                    cargando: _registrando,
                     onPressed: _registrando ? null : _registrar,
                   ),
                 ],
               ),
             ),
+                ),
+              ),
     );
   }
 }
@@ -776,6 +819,7 @@ Future<void> _cargarDatosUsuarioIniciales() async {
     debugPrintStack(stackTrace: st);
   }
 }
+
 
 class ShellPage extends StatefulWidget {
   const ShellPage({super.key, this.inicial = 0, this.token});
@@ -1240,7 +1284,10 @@ class _PerfilPageState extends State<PerfilPage> {
       nombre.text.trim() != store.nombre ||
       telefono.text.trim() != store.telefono;
 
+  bool _cerrando = false;
+
   Future<void> _salir() async {
+    if (_cerrando) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
@@ -1261,6 +1308,7 @@ class _PerfilPageState extends State<PerfilPage> {
 
     if (ok != true || !mounted) return;
 
+    setState(() => _cerrando = true);
     try {
       await supabaseAuthService.cerrarSesion();
 
@@ -1277,6 +1325,8 @@ class _PerfilPageState extends State<PerfilPage> {
     } catch (_) {
       if (!mounted) return;
       aviso(context, 'Error al cerrar sesión. Comprueba tu conexión.');
+    } finally {
+      if (mounted) setState(() => _cerrando = false);
     }
   }
 
@@ -1395,10 +1445,10 @@ class _PerfilPageState extends State<PerfilPage> {
             ),
           ),
           TextButton(
-            onPressed: _salir,
-            child: const Text(
-              'Cerrar sesión',
-              style: TextStyle(
+            onPressed: _cerrando ? null : _salir,
+            child: Text(
+              _cerrando ? 'Cerrando sesión...' : 'Cerrar sesión',
+              style: const TextStyle(
                 color: CrediColors.vino,
                 fontWeight: FontWeight.w700,
               ),
@@ -2573,6 +2623,14 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
   Cuota? seleccion;
   final monto = TextEditingController();
   final fecha = TextEditingController(text: hoyTexto());
+  bool _guardando = false;
+
+  @override
+  void dispose() {
+    monto.dispose();
+    fecha.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -2665,10 +2723,12 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
               padding: const EdgeInsets.only(bottom: 8),
               child: Tarjeta(
                 color: sel ? CrediColors.rosaSuave : Colors.white,
-                onTap: () => setState(() {
-                  seleccion = cuota;
-                  monto.text = cuota.saldoPendiente.toStringAsFixed(2);
-                }),
+                onTap: _guardando
+                    ? null
+                    : () => setState(() {
+                          seleccion = cuota;
+                          monto.text = cuota.saldoPendiente.toStringAsFixed(2);
+                        }),
                 child: Row(
                   children: [
                     Expanded(
@@ -2709,12 +2769,14 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
             controller: monto,
             keyboard: TextInputType.number,
             suffix: 'S/',
+            locked: _guardando,
           ),
           Campo(
             label: 'Fecha',
             controller: fecha,
             readOnly: true,
-            onTap: () async {
+            locked: _guardando,
+            onTap: _guardando ? null : () async {
               final ahora = DateTime.now();
               final inicial = DateTime.tryParse(
                     fecha.text.split('/').length == 3
@@ -2737,7 +2799,8 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
 
           BotonVino(
             texto: 'Registrar pago',
-            onPressed: seleccion == null ? null : () async {
+            cargando: _guardando,
+            onPressed: seleccion == null || _guardando ? null : () async {
               final cuota = seleccion!;
               final m = double.tryParse(monto.text.trim().replaceAll(',', '.'));
               if (m == null || !m.isFinite || m <= 0) {
@@ -2763,6 +2826,7 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
                 aviso(context, 'Ingresa una fecha válida que no sea futura');
                 return;
               }
+              setState(() => _guardando = true);
               try {
                 await Supabase.instance.client.rpc('registrar_pago_cuota', params: {
                   'p_cuota_id': cuota.id,
@@ -2779,6 +2843,8 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
               } catch (e) {
                 if (!context.mounted) return;
                 aviso(context, 'No se pudo registrar el pago: ${e.toString().replaceFirst('Exception: ', '')}');
+              } finally {
+                if (mounted) setState(() => _guardando = false);
               }
             },
           ),
@@ -3390,8 +3456,16 @@ class NuevoRecordatorioPage extends StatefulWidget {
 class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
   late String prestamoId = store.prestamos.first.id;
   String motivo = 'Cuota próxima a vencer';
-  final fecha = TextEditingController(text: '24/09/2026');
+  final fecha = TextEditingController(text: hoyTexto());
   final hora = TextEditingController(text: '09:00 a. m.');
+  bool _guardando = false;
+
+  @override
+  void dispose() {
+    fecha.dispose();
+    hora.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -3419,7 +3493,7 @@ class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
                 child: Text('$n · #${p.codigo}'),
               );
             }).toList(),
-            onChanged: (v) => setState(() => prestamoId = v!),
+            onChanged: _guardando ? null : (v) => setState(() => prestamoId = v!),
           ),
           const SizedBox(height: 14),
           const Text('Motivo', style: TextStyle(fontWeight: FontWeight.w600)),
@@ -3431,14 +3505,15 @@ class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
               'Cuota vencida',
               'Confirmar pago',
             ].map((m) => DropdownMenuItem(value: m, child: Text(m))).toList(),
-            onChanged: (v) => setState(() => motivo = v!),
+            onChanged: _guardando ? null : (v) => setState(() => motivo = v!),
           ),
           const SizedBox(height: 14),
           Campo(
             label: 'Fecha de aviso',
             controller: fecha,
             readOnly: true,
-            onTap: () async {
+            locked: _guardando,
+            onTap: _guardando ? null : () async {
               final d = await showDatePicker(
                 context: context,
                 initialDate: DateTime.now(),
@@ -3455,7 +3530,8 @@ class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
             label: 'Hora',
             controller: hora,
             readOnly: true,
-            onTap: () async {
+            locked: _guardando,
+            onTap: _guardando ? null : () async {
               final t = await showTimePicker(
                 context: context,
                 initialTime: TimeOfDay.now(),
@@ -3465,7 +3541,8 @@ class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
           ),
           BotonVino(
             texto: 'Programar recordatorio',
-            onPressed: () async {
+            cargando: _guardando,
+            onPressed: _guardando ? null : () async {
               final usuario = Supabase.instance.client.auth.currentUser;
               if (usuario == null) {
                 aviso(context, 'Inicia sesión para guardar el recordatorio');
@@ -3483,9 +3560,15 @@ class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
                 aviso(context, 'Selecciona una fecha válida');
                 return;
               }
-              final d = DateTime.tryParse('${partesFecha[2]}-${partesFecha[1]}-${partesFecha[0]}');
+              final d = DateTime.tryParse('${partesFecha[2]}-${partesFecha[1].padLeft(2, '0')}-${partesFecha[0].padLeft(2, '0')}');
               if (d == null) {
                 aviso(context, 'Selecciona una fecha válida');
+                return;
+              }
+              final hoy = DateTime.now();
+              final inicioHoy = DateTime(hoy.year, hoy.month, hoy.day);
+              if (d.isBefore(inicioHoy)) {
+                aviso(context, 'La fecha del aviso no puede ser pasada');
                 return;
               }
               final horaMatch = RegExp(r'(\d{1,2}):(\d{2})').firstMatch(hora.text);
@@ -3494,6 +3577,7 @@ class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
               if (hora.text.toLowerCase().contains('p. m.') && h < 12) h += 12;
               if (hora.text.toLowerCase().contains('a. m.') && h == 12) h = 0;
               final fechaHora = DateTime(d.year, d.month, d.day, h, min);
+              setState(() => _guardando = true);
               try {
                 final guardado = await Supabase.instance.client.from('recordatorios').insert({
                   'usuario_id': usuario.id,
@@ -3518,6 +3602,8 @@ class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
               } catch (e) {
                 if (!mounted) return;
                 aviso(context, 'No se pudo guardar el recordatorio: $e');
+              } finally {
+                if (mounted) setState(() => _guardando = false);
               }
             },
           ),
