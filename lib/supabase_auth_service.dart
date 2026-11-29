@@ -1,5 +1,18 @@
 
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// Pantalla de nueva contraseña después de abrir el botón del correo.
+final recuperacionPorCorreo = ValueNotifier<bool>(false);
+
+/// Aviso que el login muestra una sola vez.
+String? avisoAlEntrar;
+
+const _supabaseUrl = 'https://ijlqgyvjqnrdinolekil.supabase.co';
+const _supabaseKey = 'sb_publishable_7krO34CKxmKQxdYeQwtbxQ_DOnd1xrG';
 
 /// Autenticación real en la nube mediante Supabase.
 /// Se mantiene separado de AuthService para conservar las pruebas existentes.
@@ -72,11 +85,37 @@ class SupabaseAuthService {
     );
   }
 
-  /// Solicita un correo para recuperar la contraseña.
-  Future<void> recuperarClave(String correo) {
-    return _client.auth.resetPasswordForEmail(
-      correo.trim().toLowerCase(),
+  /// Dirección a la que Supabase devuelve el correo. Es la Site URL del proyecto.
+  static const retornoRecuperacion = 'http://localhost:3000';
+
+  /// Pide el correo sin PKCE, para que el botón traiga la sesión a CrediAPP.
+  Future<void> recuperarClave(String correo) async {
+    final destino = correo.trim().toLowerCase();
+    final uri = Uri.parse('$_supabaseUrl/auth/v1/recover').replace(
+      queryParameters: {'redirect_to': retornoRecuperacion},
     );
+    final respuesta = await http.post(
+      uri,
+      headers: const {
+        'apikey': _supabaseKey,
+        'Authorization': 'Bearer $_supabaseKey',
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode({'email': destino}),
+    );
+    if (respuesta.statusCode >= 200 && respuesta.statusCode < 300) return;
+
+    var mensaje = 'No se pudo enviar el correo de verificación.';
+    try {
+      final data = jsonDecode(respuesta.body);
+      if (data is Map) {
+        final texto = data['msg'] ?? data['message'] ?? data['error_description'];
+        if (texto != null && texto.toString().trim().isNotEmpty) {
+          mensaje = texto.toString();
+        }
+      }
+    } catch (_) {}
+    throw AuthException(mensaje);
   }
 }
 

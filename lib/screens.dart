@@ -8,6 +8,7 @@ import 'auth_repository.dart';
 import 'auth_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
+import 'recuperacion_local.dart';
 import 'supabase_auth_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -27,6 +28,17 @@ class _LoginPageState extends State<LoginPage> {
   int _intentosFallidos = 0;
   int _segundosRestantes = 0;
   Timer? _timerBloqueo;
+
+  @override
+  void initState() {
+    super.initState();
+    final pendiente = avisoAlEntrar;
+    if (pendiente == null) return;
+    avisoAlEntrar = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) aviso(context, pendiente);
+    });
+  }
 
   void _iniciarBloqueo() {
     _timerBloqueo?.cancel();
@@ -211,7 +223,11 @@ class _LoginPageState extends State<LoginPage> {
                             ? null
                             : () => Navigator.push(
                                   context,
-                                  MaterialPageRoute(builder: (_) => const RecuperarPage()),
+                                  MaterialPageRoute(
+                                    builder: (_) => RecuperarPage(
+                                      correoInicial: correo.text.trim(),
+                                    ),
+                                  ),
                                 ),
                         child: const Text(
                           '¿Olvidaste tu contraseña?',
@@ -520,52 +536,254 @@ class _RegistroPageState extends State<RegistroPage> {
 }
 
 class RecuperarPage extends StatefulWidget {
-  const RecuperarPage({super.key});
+  const RecuperarPage({super.key, this.correoInicial = ''});
+
+  final String correoInicial;
 
   @override
   State<RecuperarPage> createState() => _RecuperarPageState();
 }
 
 class _RecuperarPageState extends State<RecuperarPage> {
-  final correo = TextEditingController();
-  final codigo = TextEditingController();
+  final _form = GlobalKey<FormState>();
+  late final correo = TextEditingController(text: widget.correoInicial.trim());
+  bool _enviando = false;
+  bool _enviado = false;
+  int _espera = 0;
+  Timer? _timerEspera;
+  String? _estado;
+  bool _estadoEsError = false;
+
+  Future<void> _enviar() async {
+    if (_enviando || _espera > 0) return;
+    if (!_form.currentState!.validate()) return;
+    final destino = correo.text.trim().toLowerCase();
+    setState(() {
+      _enviando = true;
+      _estado = null;
+      _estadoEsError = false;
+    });
+    try {
+      if (recuperacionEnElTelefono) {
+        final listo = await iniciarReceptorRecuperacion();
+        if (!listo) {
+          if (!mounted) return;
+          setState(() {
+            _estadoEsError = true;
+            _estado =
+                'No se pudo preparar la app para recibir el enlace. Ciérrala, ábrela de nuevo y vuelve a intentarlo.';
+          });
+          return;
+        }
+      }
+      await supabaseAuthService.recuperarClave(destino);
+      if (!mounted) return;
+      setState(() {
+        _enviado = true;
+        _espera = 60;
+        _estado = recuperacionEnElTelefono
+            ? 'Revisa $destino, también en spam. Deja CrediAPP abierta, abre “Reset your password” y pulsa el botón. El teléfono volverá a la app para elegir la contraseña.'
+            : 'Revisa $destino, también en spam. Abre el mensaje “Reset your password” y pulsa el botón. Volverás a CrediAPP para elegir la nueva contraseña.';
+      });
+      _timerEspera?.cancel();
+      _timerEspera = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted) {
+          timer.cancel();
+          return;
+        }
+        if (_espera <= 1) {
+          timer.cancel();
+          setState(() => _espera = 0);
+        } else {
+          setState(() => _espera--);
+        }
+      });
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      final texto = e.message.toLowerCase();
+      setState(() {
+        _estadoEsError = true;
+        _estado = texto.contains('only request') ||
+                texto.contains('rate') ||
+                texto.contains('security purposes') ||
+                texto.contains('after ')
+            ? 'Ese correo ya tiene un mensaje en camino. Espera un minuto y revisa spam.'
+            : 'No se pudo enviar el correo. Revisa la dirección e inténtalo otra vez.';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _estadoEsError = true;
+        _estado = 'No hubo conexión. Inténtalo otra vez.';
+      });
+    } finally {
+      if (mounted) setState(() => _enviando = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _timerEspera?.cancel();
+    correo.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bloqueado = _enviando || _espera > 0;
+    return Scaffold(
+      appBar: barra('Recuperar contraseña'),
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              Text(
+                recuperacionEnElTelefono
+                    ? 'Escribe el correo de tu cuenta. Te llegará un mensaje con un botón. Deja esta app abierta y pulsa ese botón: el teléfono volverá aquí para elegir la contraseña.'
+                    : 'Escribe el correo de tu cuenta. Te llegará un mensaje con un botón para elegir la nueva contraseña.',
+                style: const TextStyle(color: CrediColors.muted, height: 1.4),
+              ),
+              const SizedBox(height: 16),
+              Form(
+                key: _form,
+                child: Campo(
+                  label: 'Correo electrónico',
+                  controller: correo,
+                  hint: 'nombre@correo.com',
+                  keyboard: TextInputType.emailAddress,
+                  autofillHints: const [AutofillHints.email],
+                  prefixIcon: const Icon(Icons.mail_outline),
+                  locked: bloqueado,
+                  validator: vCorreo,
+                ),
+              ),
+              BotonVino(
+                texto: _espera > 0
+                    ? 'Espera el correo (${_espera}s)'
+                    : _enviado
+                        ? 'Reenviar correo'
+                        : 'Enviar correo',
+                cargando: _enviando,
+                onPressed: bloqueado ? null : _enviar,
+              ),
+              if (_estado != null)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(top: 12),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: _estadoEsError ? const Color(0xFFFDECEC) : const Color(0xFFEFF8F1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    _estado!,
+                    style: TextStyle(
+                      color: _estadoEsError ? const Color(0xFFB42318) : const Color(0xFF1F7A3A),
+                      fontSize: 13,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class NuevaClaveRecuperadaPage extends StatefulWidget {
+  const NuevaClaveRecuperadaPage({super.key});
+
+  @override
+  State<NuevaClaveRecuperadaPage> createState() => _NuevaClaveRecuperadaPageState();
+}
+
+class _NuevaClaveRecuperadaPageState extends State<NuevaClaveRecuperadaPage> {
+  final _form = GlobalKey<FormState>();
   final clave = TextEditingController();
-  bool enviado = false;
+  final confirma = TextEditingController();
+  bool _guardando = false;
+
+  Future<void> _guardar() async {
+    if (_guardando || !_form.currentState!.validate()) return;
+    setState(() => _guardando = true);
+    try {
+      await supabaseAuthService.actualizarClave(clave.text);
+      await supabaseAuthService.cerrarSesion();
+      avisoAlEntrar = 'Contraseña actualizada. Ya puedes iniciar sesión.';
+      recuperacionPorCorreo.value = false;
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      aviso(context, 'No se pudo guardar la contraseña: ${e.message}');
+    } catch (_) {
+      if (!mounted) return;
+      aviso(context, 'Error de conexión. Inténtalo nuevamente.');
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    clave.dispose();
+    confirma.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: barra('Recuperar contraseña'),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          const Text(
-            'Te enviaremos un código a tu correo para restablecer la contraseña.',
-            style: TextStyle(color: CrediColors.muted),
-          ),
-          const SizedBox(height: 16),
-          Campo(label: 'Correo electrónico', controller: correo),
-          BotonVino(
-            texto: 'Enviar código',
-            onPressed: () => setState(() => enviado = true),
-          ),
-          if (enviado) ...[
-            const SizedBox(height: 16),
-            Campo(
-              label: 'Código recibido',
-              controller: codigo,
-              keyboard: TextInputType.number,
+      body: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Form(
+              key: _form,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
+                children: [
+                  const Text(
+                    'Elige tu nueva contraseña',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'El enlace del correo ya se verificó. Escribe la contraseña que usarás para entrar.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: CrediColors.muted, height: 1.4),
+                  ),
+                  const SizedBox(height: 24),
+                  CampoClave(
+                    label: 'Nueva contraseña',
+                    controller: clave,
+                    hint: 'Ej. Clave123!',
+                    requisitos: true,
+                    autofillHints: const [AutofillHints.newPassword],
+                    validator: vClaveNueva,
+                  ),
+                  CampoClave(
+                    label: 'Confirmar nueva contraseña',
+                    controller: confirma,
+                    hint: 'Repite tu contraseña',
+                    validator: (v) => v != clave.text ? 'Las contraseñas no coinciden' : null,
+                  ),
+                  const SizedBox(height: 8),
+                  BotonVino(
+                    texto: 'Guardar contraseña',
+                    cargando: _guardando,
+                    onPressed: _guardando ? null : _guardar,
+                  ),
+                ],
+              ),
             ),
-            Campo(label: 'Nueva contraseña', controller: clave, obscure: true),
-            BotonVino(
-              texto: 'Restablecer y volver',
-              onPressed: () {
-                aviso(context, 'Contraseña actualizada');
-                Navigator.pop(context);
-              },
-            ),
-          ],
-        ],
+          ),
+        ),
       ),
     );
   }

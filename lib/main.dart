@@ -1,20 +1,58 @@
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'auth_url.dart';
 import 'data.dart';
+import 'recuperacion_local.dart';
 import 'screens.dart';
+import 'supabase_auth_service.dart';
 import 'theme.dart';
 
 Future<void> main() async {
+  usePathUrlStrategy();
   WidgetsFlutterBinding.ensureInitialized();
+  final enlaceInicial = urlActual() ?? Uri.base;
 
   await Supabase.initialize(
     url: 'https://ijlqgyvjqnrdinolekil.supabase.co',
     publishableKey: 'sb_publishable_7krO34CKxmKQxdYeQwtbxQ_DOnd1xrG',
+    authOptions: FlutterAuthClientOptions(
+      detectSessionInUri: !kIsWeb,
+    ),
   );
 
+  if (kIsWeb && _esEnlaceDeAuth(enlaceInicial)) {
+    try {
+      final sesion = await Supabase.instance.client.auth.getSessionFromUrl(enlaceInicial);
+      limpiarParametrosAuth();
+      final tipo = sesion.redirectType ?? '';
+      if (tipo == 'recovery' || tipo == 'passwordRecovery') {
+        recuperacionPorCorreo.value = true;
+      }
+    } on AuthException catch (e) {
+      avisoAlEntrar = e.message.toLowerCase().contains('verifier')
+          ? 'Abre el enlace en el mismo navegador donde pediste el correo.'
+          : 'El enlace de recuperación no es válido o ya expiró.';
+    } catch (_) {
+      avisoAlEntrar = 'No se pudo abrir el enlace de recuperación.';
+    }
+  }
+
+  await iniciarReceptorRecuperacion();
   runApp(const CrediApp());
+}
+
+bool _esEnlaceDeAuth(Uri uri) {
+  final fragmento = Uri.splitQueryString(uri.fragment);
+  bool tiene(String clave) =>
+      uri.queryParameters.containsKey(clave) || fragmento.containsKey(clave);
+  return tiene('code') ||
+      tiene('access_token') ||
+      tiene('error') ||
+      tiene('error_code');
 }
 
 class CrediApp extends StatelessWidget {
@@ -25,11 +63,18 @@ class CrediApp extends StatelessWidget {
     return AnimatedBuilder(
       animation: store,
       builder: (context, _) {
-        return MaterialApp(
-          title: 'CrediAPP',
-          debugShowCheckedModeBanner: false,
-          theme: crediTheme(),
-          home: const LoginPage(),
+        return ListenableBuilder(
+          listenable: recuperacionPorCorreo,
+          builder: (context, _) {
+            return MaterialApp(
+              title: 'CrediAPP',
+              debugShowCheckedModeBanner: false,
+              theme: crediTheme(),
+              home: recuperacionPorCorreo.value
+                  ? const NuevaClaveRecuperadaPage()
+                  : const LoginPage(),
+            );
+          },
         );
       },
     );
