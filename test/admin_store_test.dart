@@ -1,5 +1,6 @@
 import 'package:crediapp/admin_data.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Repositorio falso en memoria (mismo patrón TDD del proyecto).
@@ -67,6 +68,9 @@ class FakeAdminApi implements AdminApi {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  SharedPreferences.setMockInitialValues({});
+
   group('Rol administrador · AdminStore', () {
     test('Carga prestamistas y calcula totales', () async {
       final s = AdminStore(api: FakeAdminApi());
@@ -168,12 +172,35 @@ void main() {
       expect(esCorreoAdmin('rosa.delgado@prestamosya.pe'), isFalse);
     });
 
-    test('Reiniciar limpia todo al cerrar sesión', () async {
+    test('Reiniciar limpia el panel y conserva el historial', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues({});
       final s = AdminStore(api: FakeAdminApi());
       await s.cargar();
+      await s.cambiarEstado(s.prestamistas.first, EstadoPrestamista.suspendido);
       s.reiniciar();
       expect(s.prestamistas, isEmpty);
       expect(s.cargado, isFalse);
+      expect(s.actividad, isNotEmpty);
+
+      final otro = AdminStore(api: FakeAdminApi());
+      await otro.cargarPersistido();
+      expect(otro.actividad.single.accion, contains('Suspendió'));
+    });
+
+    test('Los parámetros quedan guardados y se vuelven a leer', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues({});
+      final s = AdminStore(api: FakeAdminApi());
+      s.parametros.montoMaximo = 8000;
+      s.parametros.registroAbierto = false;
+      await s.guardarParametros();
+
+      final otro = AdminStore(api: FakeAdminApi());
+      await otro.cargarPersistido();
+      expect(otro.parametros.montoMaximo, 8000);
+      expect(otro.parametros.registroAbierto, isFalse);
+      expect(otro.actividad.first.accion, contains('parámetros'));
     });
   });
 }

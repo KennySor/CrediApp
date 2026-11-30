@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'acceso.dart';
+import 'admin_data.dart';
 import 'auth_url.dart';
 import 'data.dart';
 import 'recuperacion_local.dart';
@@ -46,6 +47,7 @@ Future<void> main() async {
   await iniciarReceptorRecuperacion();
   final prefs = await SharedPreferences.getInstance();
   temaOscuro.value = prefs.getBool('tema_oscuro') ?? false;
+  await adminStore.cargarPersistido();
   runApp(const CrediApp());
 }
 

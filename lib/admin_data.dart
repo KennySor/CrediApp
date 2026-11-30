@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'data.dart';
@@ -150,7 +151,7 @@ class PrestamoAdmin {
 
 enum TipoActividad { cuenta, seguridad }
 
-/// Acción hecha por el admin durante la sesión actual.
+/// Acción del administrador. Queda guardada en el teléfono.
 class Actividad {
   Actividad({
     required this.accion,
@@ -159,22 +160,66 @@ class Actividad {
     required this.tipo,
   });
 
+  factory Actividad.fromJson(Map<String, dynamic> json) => Actividad(
+        accion: (json['accion'] ?? '').toString(),
+        fecha: (json['fecha'] ?? '').toString(),
+        hora: (json['hora'] ?? '').toString(),
+        tipo: (json['tipo'] ?? '') == 'seguridad'
+            ? TipoActividad.seguridad
+            : TipoActividad.cuenta,
+      );
+
   final String accion;
   final String fecha;
   final String hora;
   final TipoActividad tipo;
+
+  Map<String, dynamic> toJson() => {
+        'accion': accion,
+        'fecha': fecha,
+        'hora': hora,
+        'tipo': tipo == TipoActividad.seguridad ? 'seguridad' : 'cuenta',
+      };
 }
 
-/// Parámetros globales (vista previa: aún no se guardan en Supabase).
+/// Límites que el administrador define y la app aplica a los prestamistas.
 class ParametrosSistema {
-  double tasaMaxima = 20;
-  int cuotasMaximas = 24;
-  double montoMaximo = 10000;
+  double tasaMaxima = 100;
+  int cuotasMaximas = 52;
+  double montoMaximo = 30000;
   int intentosLogin = 5;
   int segundosBloqueo = 30;
   bool registroAbierto = true;
   bool recordatoriosAutomaticos = true;
   int diasAvisoVencimiento = 3;
+
+  Map<String, dynamic> toJson() => {
+        'tasaMaxima': tasaMaxima,
+        'cuotasMaximas': cuotasMaximas,
+        'montoMaximo': montoMaximo,
+        'intentosLogin': intentosLogin,
+        'segundosBloqueo': segundosBloqueo,
+        'registroAbierto': registroAbierto,
+        'recordatoriosAutomaticos': recordatoriosAutomaticos,
+        'diasAvisoVencimiento': diasAvisoVencimiento,
+      };
+
+  void cargarDesde(Map<String, dynamic> json) {
+    tasaMaxima = _decimal(json['tasaMaxima']);
+    if (tasaMaxima <= 0) tasaMaxima = 100;
+    cuotasMaximas = _entero(json['cuotasMaximas']);
+    if (cuotasMaximas <= 0) cuotasMaximas = 52;
+    montoMaximo = _decimal(json['montoMaximo']);
+    if (montoMaximo <= 0) montoMaximo = 30000;
+    intentosLogin = _entero(json['intentosLogin']);
+    if (intentosLogin <= 0) intentosLogin = 5;
+    segundosBloqueo = _entero(json['segundosBloqueo']);
+    if (segundosBloqueo < 0) segundosBloqueo = 30;
+    registroAbierto = json['registroAbierto'] != false;
+    recordatoriosAutomaticos = json['recordatoriosAutomaticos'] != false;
+    diasAvisoVencimiento = _entero(json['diasAvisoVencimiento']);
+    if (diasAvisoVencimiento <= 0) diasAvisoVencimiento = 3;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -313,7 +358,7 @@ class AdminStore extends ChangeNotifier {
     if (p.estado == nuevo) return;
     await api.cambiarEstado(p.id, nuevo);
     p.estado = nuevo;
-    _registrar(
+    await _registrar(
       '${nuevo == EstadoPrestamista.suspendido ? 'Suspendió' : 'Reactivó'} la cuenta de ${p.nombre}',
       TipoActividad.cuenta,
     );
@@ -322,28 +367,55 @@ class AdminStore extends ChangeNotifier {
 
   Future<void> enviarRecuperacion(Prestamista p) async {
     await api.enviarRecuperacion(p.correo);
-    _registrar('Envió enlace de recuperación a ${p.correo}',
+    await _registrar('Envió enlace de recuperación a ${p.correo}',
         TipoActividad.seguridad);
     notifyListeners();
   }
 
-  void guardarParametros() {
-    _registrar('Actualizó los parámetros del sistema (vista previa)',
-        TipoActividad.seguridad);
+  Future<void> guardarParametros() async {
+    await _guardarParametros();
+    await _registrar('Actualizó los parámetros del sistema', TipoActividad.seguridad);
     notifyListeners();
   }
 
-  /// Limpia todo al cerrar sesión.
+  /// Carga el historial y los límites guardados en el teléfono.
+  Future<void> cargarPersistido() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final crudo = prefs.getString(_claveActividad);
+      if (crudo != null && crudo.isNotEmpty) {
+        final lista = jsonDecode(crudo);
+        if (lista is List) {
+          actividad
+            ..clear()
+            ..addAll(lista.whereType<Map>().map(
+                  (e) => Actividad.fromJson(Map<String, dynamic>.from(e)),
+                ));
+        }
+      }
+      final reglas = prefs.getString(_claveParametros);
+      if (reglas != null && reglas.isNotEmpty) {
+        final mapa = jsonDecode(reglas);
+        if (mapa is Map) {
+          parametros.cargarDesde(Map<String, dynamic>.from(mapa));
+        }
+      }
+    } catch (e) {
+      debugPrint('No se pudo leer el historial del administrador: $e');
+    }
+    notifyListeners();
+  }
+
+  /// Cierra la sesión del panel. El historial y los límites se conservan.
   void reiniciar() {
     prestamistas.clear();
-    actividad.clear();
     cargado = false;
     cargando = false;
     error = null;
     notifyListeners();
   }
 
-  void _registrar(String accion, TipoActividad tipo) {
+  Future<void> _registrar(String accion, TipoActividad tipo) async {
     final ahora = DateTime.now();
     actividad.insert(
       0,
@@ -355,8 +427,36 @@ class AdminStore extends ChangeNotifier {
         tipo: tipo,
       ),
     );
+    if (actividad.length > 100) {
+      actividad.removeRange(100, actividad.length);
+    }
+    await _guardarActividad();
+  }
+
+  Future<void> _guardarActividad() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _claveActividad,
+        jsonEncode(actividad.map((a) => a.toJson()).toList()),
+      );
+    } catch (e) {
+      debugPrint('No se pudo guardar el historial: $e');
+    }
+  }
+
+  Future<void> _guardarParametros() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_claveParametros, jsonEncode(parametros.toJson()));
+    } catch (e) {
+      debugPrint('No se pudieron guardar los parámetros: $e');
+    }
   }
 }
+
+const _claveActividad = 'crediapp_admin_actividad';
+const _claveParametros = 'crediapp_admin_parametros';
 
 /// Instancia única del panel de administración.
 final adminStore = AdminStore();

@@ -41,6 +41,7 @@ class _AdminShellPageState extends State<AdminShellPage> {
   @override
   void initState() {
     super.initState();
+    adminStore.cargarPersistido();
     adminStore.cargar();
   }
 
@@ -1094,14 +1095,10 @@ class AdminActividadPage extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           const Center(
-            child: Text('Acciones que hiciste en esta sesión',
+            child: Text('Queda guardado en este teléfono',
                 style: TextStyle(color: CrediColors.muted)),
           ),
           const SizedBox(height: 12),
-          const _Aviso(
-            texto:
-                'El historial se borra al cerrar sesión. Para guardarlo hace falta una tabla de auditoría en Supabase.',
-          ),
           if (lista.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 24),
@@ -1211,7 +1208,7 @@ class _AdminPerfilPageState extends State<AdminPerfilPage> {
           _opcion(
             Icons.tune,
             'Parámetros del sistema',
-            'Tasas, límites y seguridad (vista previa)',
+            'Tasas, límites y seguridad',
             () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const AdminParametrosPage()),
@@ -1270,7 +1267,7 @@ class _AdminPerfilPageState extends State<AdminPerfilPage> {
 }
 
 // ---------------------------------------------------------------------------
-// 6. Parámetros del sistema (vista previa)
+// 6. Parámetros del sistema
 // ---------------------------------------------------------------------------
 
 class AdminParametrosPage extends StatefulWidget {
@@ -1310,7 +1307,7 @@ class _AdminParametrosPageState extends State<AdminParametrosPage> {
         return null;
       };
 
-  void _guardar() {
+  Future<void> _guardar() async {
     if (!_form.currentState!.validate()) return;
     p
       ..tasaMaxima = double.parse(tasa.text.trim())
@@ -1321,9 +1318,10 @@ class _AdminParametrosPageState extends State<AdminParametrosPage> {
       ..diasAvisoVencimiento = int.parse(dias.text.trim())
       ..registroAbierto = registroAbierto
       ..recordatoriosAutomaticos = recordatorios;
-    adminStore.guardarParametros();
+    await adminStore.guardarParametros();
+    if (!mounted) return;
     Navigator.pop(context);
-    aviso(context, 'Parámetros guardados (vista previa)');
+    aviso(context, 'Parámetros guardados. Ya se aplican a los préstamos y al acceso.');
   }
 
   @override
@@ -1340,12 +1338,6 @@ class _AdminParametrosPageState extends State<AdminParametrosPage> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            const _Aviso(
-              texto:
-                  'Vista previa: estos valores aún no se guardan en Supabase ni se aplican a los prestamistas.',
-              color: _ambar,
-              fondo: _ambarSuave,
-            ),
             const _Seccion('Préstamos'),
             Campo(
               label: 'Tasa de interés máxima',
@@ -1368,7 +1360,7 @@ class _AdminParametrosPageState extends State<AdminParametrosPage> {
               suffix: 'S/',
               keyboard: const TextInputType.numberWithOptions(decimal: true),
               inputFormatters: decimales,
-              validator: _rango(1, 1000000),
+              validator: _rango(1, 30000),
             ),
             const _Seccion('Seguridad'),
             Campo(

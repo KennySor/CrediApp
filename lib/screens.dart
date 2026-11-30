@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'acceso.dart';
+import 'admin_data.dart';
 import 'data.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -44,7 +45,7 @@ class _LoginPageState extends State<LoginPage> {
   void _iniciarBloqueo() {
     _timerBloqueo?.cancel();
 
-    setState(() => _segundosRestantes = 30);
+    setState(() => _segundosRestantes = adminStore.parametros.segundosBloqueo);
 
     _timerBloqueo = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) {
@@ -113,9 +114,9 @@ class _LoginPageState extends State<LoginPage> {
       clave.clear();
       _intentosFallidos++;
 
-      if (_intentosFallidos >= 5) {
+      if (_intentosFallidos >= adminStore.parametros.intentosLogin) {
         _iniciarBloqueo();
-        aviso(context, 'Cuenta bloqueada por 30 segundos');
+        aviso(context, 'Cuenta bloqueada por ${adminStore.parametros.segundosBloqueo} segundos');
       } else if (e.statusCode == '400' || e.statusCode == '401') {
         aviso(context, 'Correo o contraseña incorrectos');
       } else {
@@ -268,10 +269,16 @@ class _LoginPageState extends State<LoginPage> {
               ),
               onPressed: _ingresando
                   ? null
-                  : () => Navigator.push(
+                  : () {
+                      if (!adminStore.parametros.registroAbierto) {
+                        aviso(context, 'El administrador cerró el registro de cuentas nuevas.');
+                        return;
+                      }
+                      Navigator.push(
                         context,
                         MaterialPageRoute(builder: (_) => const RegistroPage()),
-                      ),
+                      );
+                    },
               child: const Text(
                 'Crear cuenta',
                 style: TextStyle(
@@ -379,6 +386,10 @@ class _RegistroPageState extends State<RegistroPage> {
 
   Future<void> _registrar() async {
     if (!_form.currentState!.validate() || _registrando) return;
+    if (!adminStore.parametros.registroAbierto) {
+      aviso(context, 'El administrador cerró el registro de cuentas nuevas.');
+      return;
+    }
 
     setState(() => _registrando = true);
 
@@ -827,6 +838,18 @@ String? _mensajeSinConexion(Object error) {
   return null;
 }
 
+bool _dentroDelAviso(Cuota cuota) {
+  if (cuota.saldoPendiente <= 0.001) return false;
+  if (cuota.estado == EstadoCuota.vencida) return true;
+  final fecha = parseFecha(cuota.fecha);
+  if (fecha == null) return true;
+  final hoy = DateTime.now();
+  final dia = DateTime(hoy.year, hoy.month, hoy.day);
+  final vencimiento = DateTime(fecha.year, fecha.month, fecha.day);
+  final limite = dia.add(Duration(days: adminStore.parametros.diasAvisoVencimiento));
+  return !vencimiento.isAfter(limite);
+}
+
 Future<bool> confirmarOperacion(
   BuildContext context, {
   required String titulo,
@@ -1214,7 +1237,9 @@ class HomePage extends StatelessWidget {
             ? partesNombre.first[0].toUpperCase()
             : (partesNombre[0][0] + partesNombre[1][0]).toUpperCase();
 
-    final proximas = store.proximasCuotas.take(3).toList();
+    final proximas = adminStore.parametros.recordatoriosAutomaticos
+        ? store.proximasCuotas.where((e) => _dentroDelAviso(e.value)).take(3).toList()
+        : const <MapEntry<Prestamo, Cuota>>[];
 
     return SafeArea(
       child: ListView(
@@ -1406,12 +1431,14 @@ class HomePage extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    store.prestamos.isEmpty
-                        ? 'Todavía no tienes préstamos. Crea el primero y aquí verás qué cobrar.'
-                        : 'No hay cuotas pendientes. Tu cartera está al día.',
+                    !adminStore.parametros.recordatoriosAutomaticos
+                        ? 'El administrador desactivó los avisos de cuotas próximas.'
+                        : store.prestamos.isEmpty
+                            ? 'Todavía no tienes préstamos. Crea el primero y aquí verás qué cobrar.'
+                            : 'No hay cuotas por avisar en los próximos ${adminStore.parametros.diasAvisoVencimiento} días.',
                     style: const TextStyle(color: CrediColors.muted, height: 1.35),
                   ),
-                  if (store.prestamos.isEmpty)
+                  if (store.prestamos.isEmpty && adminStore.parametros.recordatoriosAutomaticos)
                     Align(
                       alignment: Alignment.centerLeft,
                       child: TextButton(
@@ -2559,21 +2586,26 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
       aviso(context, 'Selecciona un cliente válido');
       return;
     }
+    final reglas = adminStore.parametros;
     final cupo = store.cupoDisponible;
-    if (m == null || !m.isFinite || m < 1 || m > cupo + 0.001) {
+    final techo = cupo < reglas.montoMaximo ? cupo : reglas.montoMaximo;
+    if (m == null || !m.isFinite || m < 1 || m > techo + 0.001) {
       aviso(
         context,
-        cupo <= 0
-            ? 'Ya colocaste ${soles(AppStore.topePrestamista)}. Espera a finalizar o cancelar un préstamo para prestar de nuevo.'
-            : 'Puedes prestar hasta ${soles(cupo)}. El tope del prestamista es ${soles(AppStore.topePrestamista)}.',
+        m != null && m > reglas.montoMaximo
+            ? 'El administrador limitó cada préstamo a ${soles(reglas.montoMaximo)}.'
+            : cupo <= 0
+                ? 'Ya colocaste ${soles(AppStore.topePrestamista)}. Espera a finalizar o cancelar un préstamo para prestar de nuevo.'
+                : 'Puedes prestar hasta ${soles(techo)}. El tope del prestamista es ${soles(AppStore.topePrestamista)}.',
       );
       return;
     }
-    if (t == null || !t.isFinite || t < 0 || t > 100) {
-      aviso(context, 'La tasa debe estar entre 0% y 100%');
+    if (t == null || !t.isFinite || t < 0 || t > reglas.tasaMaxima) {
+      aviso(context, 'La tasa debe estar entre 0% y ${reglas.tasaMaxima}%');
       return;
     }
-    final maxCuotas = frecuencia == 'Semanal' ? 52 : (frecuencia == 'Quincenal' ? 24 : 12);
+    final topeFrecuencia = frecuencia == 'Semanal' ? 52 : (frecuencia == 'Quincenal' ? 24 : 12);
+    final maxCuotas = topeFrecuencia < reglas.cuotasMaximas ? topeFrecuencia : reglas.cuotasMaximas;
     if (n == null || n < 1 || n > maxCuotas) {
       aviso(context, 'Para frecuencia $frecuencia, usa entre 1 y $maxCuotas cuotas');
       return;
@@ -2728,10 +2760,25 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
             controller: monto,
             keyboard: const TextInputType.numberWithOptions(decimal: true),
             suffix: 'S/',
-            ayuda: 'Te quedan ${soles(store.cupoDisponible)} de ${soles(AppStore.topePrestamista)}',
-            inputFormatters: [_LimiteNumericoFormatter(maximo: store.cupoDisponible <= 0 ? 0 : store.cupoDisponible, decimales: 2)],
+            ayuda: 'Máximo ${soles(adminStore.parametros.montoMaximo)} por préstamo. Te quedan ${soles(store.cupoDisponible)} de ${soles(AppStore.topePrestamista)}.',
+            inputFormatters: [
+              _LimiteNumericoFormatter(
+                maximo: store.cupoDisponible <= 0
+                    ? 0
+                    : (store.cupoDisponible < adminStore.parametros.montoMaximo
+                        ? store.cupoDisponible
+                        : adminStore.parametros.montoMaximo),
+                decimales: 2,
+              ),
+            ],
           ),
-          Campo(label: 'Tasa de interés (0–100%)', controller: tasa, keyboard: const TextInputType.numberWithOptions(decimal: true), suffix: '%', inputFormatters: [_LimiteNumericoFormatter(maximo: 100, decimales: 2)]),
+          Campo(
+            label: 'Tasa de interés (0–${adminStore.parametros.tasaMaxima}%)',
+            controller: tasa,
+            keyboard: const TextInputType.numberWithOptions(decimal: true),
+            suffix: '%',
+            inputFormatters: [_LimiteNumericoFormatter(maximo: adminStore.parametros.tasaMaxima, decimales: 2)],
+          ),
           Campo(label: 'Número de cuotas (según frecuencia)', controller: cuotas, keyboard: TextInputType.number, inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(2)]),
           const Text('Frecuencia de pago', style: TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
@@ -4081,6 +4128,10 @@ class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
             texto: 'Programar recordatorio',
             cargando: _guardando,
             onPressed: _guardando ? null : () async {
+              if (!adminStore.parametros.recordatoriosAutomaticos) {
+                aviso(context, 'El administrador desactivó los recordatorios.');
+                return;
+              }
               final usuario = Supabase.instance.client.auth.currentUser;
               if (usuario == null) {
                 aviso(context, 'Inicia sesión para guardar el recordatorio');
