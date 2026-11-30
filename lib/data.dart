@@ -531,6 +531,12 @@ class AppStore extends ChangeNotifier {
     return p;
   }
 
+  void aplicarAbono(Cuota cuota, double monto) {
+    cuota.montoPagado = (cuota.montoPagado + monto).clamp(0.0, cuota.monto).toDouble();
+    if (cuota.saldoPendiente <= 0.001) cuota.estado = EstadoCuota.pagada;
+    notifyListeners();
+  }
+
   void registrarPago(
     Prestamo prestamo,
     Cuota cuota,

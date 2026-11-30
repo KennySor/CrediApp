@@ -3,4 +3,8 @@ bool get recuperacionEnElTelefono => false;
 
 bool get receptorRecuperacionListo => false;
 
-Future<bool> iniciarReceptorRecuperacion() async => false;
+String? motivoFalloRecuperacion;
+
+Future<bool> iniciarReceptorRecuperacion({bool esperarCorreo = false}) async => false;
+
+Future<void> soltarRecuperacion() async {}

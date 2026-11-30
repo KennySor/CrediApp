@@ -567,12 +567,12 @@ class _RecuperarPageState extends State<RecuperarPage> {
     });
     try {
       if (recuperacionEnElTelefono) {
-        final listo = await iniciarReceptorRecuperacion();
+        final listo = await iniciarReceptorRecuperacion(esperarCorreo: true);
         if (!listo) {
           if (!mounted) return;
           setState(() {
             _estadoEsError = true;
-            _estado =
+            _estado = motivoFalloRecuperacion ??
                 'No se pudo preparar la app para recibir el enlace. Ciérrala, ábrela de nuevo y vuelve a intentarlo.';
           });
           return;
@@ -584,7 +584,7 @@ class _RecuperarPageState extends State<RecuperarPage> {
         _enviado = true;
         _espera = 60;
         _estado = recuperacionEnElTelefono
-            ? 'Revisa $destino, también en spam. Deja CrediAPP abierta, abre “Reset your password” y pulsa el botón. El teléfono volverá a la app para elegir la contraseña.'
+            ? 'Revisa $destino, también en spam. Deja el aviso de CrediAPP. Abre “Reset your password”, pulsa el botón y, en la página, pulsa “Abrir CrediAPP”.'
             : 'Revisa $destino, también en spam. Abre el mensaje “Reset your password” y pulsa el botón. Volverás a CrediAPP para elegir la nueva contraseña.';
       });
       _timerEspera?.cancel();
@@ -644,7 +644,7 @@ class _RecuperarPageState extends State<RecuperarPage> {
             children: [
               Text(
                 recuperacionEnElTelefono
-                    ? 'Escribe el correo de tu cuenta. Te llegará un mensaje con un botón. Deja esta app abierta y pulsa ese botón: el teléfono volverá aquí para elegir la contraseña.'
+                    ? 'Escribe el correo de tu cuenta. Acepta el aviso de CrediAPP, abre el botón del correo y, en la página, pulsa “Abrir CrediAPP”.'
                     : 'Escribe el correo de tu cuenta. Te llegará un mensaje con un botón para elegir la nueva contraseña.',
                 style: const TextStyle(color: CrediColors.muted, height: 1.4),
               ),
@@ -716,6 +716,7 @@ class _NuevaClaveRecuperadaPageState extends State<NuevaClaveRecuperadaPage> {
     try {
       await supabaseAuthService.actualizarClave(clave.text);
       await supabaseAuthService.cerrarSesion();
+      await soltarRecuperacion();
       avisoAlEntrar = 'Contraseña actualizada. Ya puedes iniciar sesión.';
       recuperacionPorCorreo.value = false;
     } on AuthException catch (e) {
@@ -794,6 +795,49 @@ class _NuevaClaveRecuperadaPageState extends State<NuevaClaveRecuperadaPage> {
 // Carga los datos de la cuenta autenticada al entrar a la aplicación.
 // Cada consulta se limita al usuario actual; si una tabla está vacía, se limpian
 // los datos de ejemplo locales para que una cuenta nueva empiece en cero.
+double _numero(dynamic valor) {
+  if (valor is num) return valor.toDouble();
+  return double.tryParse((valor ?? '').toString()) ?? 0;
+}
+
+String _mensajeErrorPago(Object error) {
+  if (error is PostgrestException) {
+    final texto = error.message.trim();
+    if (texto.isNotEmpty) return texto;
+  }
+  if (error is AuthException) {
+    return 'La sesión expiró. Vuelve a iniciar sesión e inténtalo de nuevo.';
+  }
+  return 'No se pudo registrar el pago. Inténtalo de nuevo.';
+}
+
+/// Saldo que la base tiene ahora para esa cuota. `null` si no pertenece al usuario.
+Future<double?> _saldoRegistrado(String cuotaId) async {
+  final db = Supabase.instance.client;
+  final usuario = db.auth.currentUser;
+  if (usuario == null) return null;
+
+  final filas = await db
+      .from('cuotas')
+      .select('monto_programado')
+      .eq('id', cuotaId)
+      .eq('usuario_id', usuario.id);
+  if ((filas as List).isEmpty) return null;
+
+  final programado = _numero(filas.first['monto_programado']);
+  final pagos = await db
+      .from('pagos')
+      .select('monto_abonado')
+      .eq('cuota_id', cuotaId)
+      .eq('usuario_id', usuario.id);
+  var pagado = 0.0;
+  for (final pago in pagos as List) {
+    pagado += _numero(pago['monto_abonado']);
+  }
+  final saldo = programado - pagado;
+  return saldo < 0 ? 0 : double.parse(saldo.toStringAsFixed(2));
+}
+
 Future<void> _cargarDatosUsuarioIniciales() async {
   final db = Supabase.instance.client;
   final usuario = db.auth.currentUser;
@@ -3035,34 +3079,53 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
                 aviso(context, 'El monto supera el saldo pendiente (${soles(cuota.saldoPendiente)})');
                 return;
               }
-              final partes = fecha.text.trim().split('/');
-              DateTime? fechaElegida;
-              if (partes.length == 3) {
-                fechaElegida = DateTime.tryParse('${partes[2]}-${partes[1].padLeft(2, '0')}-${partes[0].padLeft(2, '0')}');
-              } else {
-                fechaElegida = DateTime.tryParse(fecha.text.trim());
-              }
-              if (fechaElegida == null || fechaElegida.isAfter(DateTime.now().add(const Duration(days: 1)))) {
+              final fechaElegida = parseFecha(fecha.text);
+              final hoy = DateTime.now();
+              final hoyDia = DateTime(hoy.year, hoy.month, hoy.day);
+              if (fechaElegida == null || DateTime(fechaElegida.year, fechaElegida.month, fechaElegida.day).isAfter(hoyDia)) {
                 aviso(context, 'Ingresa una fecha válida que no sea futura');
                 return;
               }
+              final montoPago = double.parse(m.toStringAsFixed(2));
+              final fechaSql = '${fechaElegida.year.toString().padLeft(4, '0')}-${fechaElegida.month.toString().padLeft(2, '0')}-${fechaElegida.day.toString().padLeft(2, '0')}';
               setState(() => _guardando = true);
               try {
+                final saldoReal = await _saldoRegistrado(cuota.id!);
+                if (!context.mounted) return;
+                if (saldoReal == null) {
+                  aviso(context, 'No se encontró la cuota para tu usuario. Actualiza el cronograma e inténtalo de nuevo.');
+                  await _cargarDatosUsuarioIniciales();
+                  return;
+                }
+                if (saldoReal <= 0.001) {
+                  store.aplicarAbono(cuota, cuota.saldoPendiente);
+                  aviso(context, 'Esta cuota ya está completamente pagada.');
+                  await _cargarDatosUsuarioIniciales();
+                  return;
+                }
+                if (montoPago > saldoReal + 0.001) {
+                  monto.text = saldoReal.toStringAsFixed(2);
+                  aviso(context, 'El monto supera el saldo pendiente (${soles(saldoReal)})');
+                  return;
+                }
                 await Supabase.instance.client.rpc('registrar_pago_cuota', params: {
                   'p_cuota_id': cuota.id,
-                  'p_monto': m,
-                  'p_fecha_pago': fechaElegida.toIso8601String(),
+                  'p_monto': montoPago,
+                  'p_fecha_pago': fechaSql,
                   'p_metodo_pago': 'efectivo',
                   'p_tipo_movimiento': 'abono',
-                  'p_observacion': null,
                 });
+                store.aplicarAbono(cuota, montoPago);
                 await _cargarDatosUsuarioIniciales();
                 if (!context.mounted) return;
                 aviso(context, 'Pago guardado correctamente');
                 Navigator.pop(context, true);
+              } on AuthException {
+                if (!context.mounted) return;
+                aviso(context, 'La sesión expiró. Vuelve a iniciar sesión e inténtalo de nuevo.');
               } catch (e) {
                 if (!context.mounted) return;
-                aviso(context, 'No se pudo registrar el pago: ${e.toString().replaceFirst('Exception: ', '')}');
+                aviso(context, _mensajeErrorPago(e));
               } finally {
                 if (mounted) setState(() => _guardando = false);
               }

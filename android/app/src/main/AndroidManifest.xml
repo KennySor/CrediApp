@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:label="CrediAPP"
@@ -34,6 +37,11 @@
                 <data android:scheme="crediapp" android:host="recuperar" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".RecuperacionService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <!-- Registro de plugins de Flutter -->
         <meta-data
