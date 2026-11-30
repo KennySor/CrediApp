@@ -186,7 +186,7 @@ class Actividad {
 class ParametrosSistema {
   double tasaMaxima = 100;
   int cuotasMaximas = 52;
-  double montoMaximo = 30000;
+  double montoMaximo = 10000;
   int intentosLogin = 5;
   int segundosBloqueo = 30;
   bool registroAbierto = true;
@@ -210,7 +210,9 @@ class ParametrosSistema {
     cuotasMaximas = _entero(json['cuotasMaximas']);
     if (cuotasMaximas <= 0) cuotasMaximas = 52;
     montoMaximo = _decimal(json['montoMaximo']);
-    if (montoMaximo <= 0) montoMaximo = 30000;
+    if (montoMaximo <= 0 || montoMaximo > AppStore.maximoPorPrestamo) {
+      montoMaximo = AppStore.maximoPorPrestamo;
+    }
     intentosLogin = _entero(json['intentosLogin']);
     if (intentosLogin <= 0) intentosLogin = 5;
     segundosBloqueo = _entero(json['segundosBloqueo']);

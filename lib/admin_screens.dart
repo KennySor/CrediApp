@@ -1360,7 +1360,8 @@ class _AdminParametrosPageState extends State<AdminParametrosPage> {
               suffix: 'S/',
               keyboard: const TextInputType.numberWithOptions(decimal: true),
               inputFormatters: decimales,
-              validator: _rango(1, 30000),
+              ayuda: 'Cada préstamo nuevo, hasta S/ 10,000. No es el total de la cartera.',
+              validator: _rango(1, 10000),
             ),
             const _Seccion('Seguridad'),
             Campo(

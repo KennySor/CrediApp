@@ -1303,9 +1303,9 @@ class HomePage extends StatelessWidget {
             children: [
               Expanded(
                 child: _resumen(
-                  soles(store.cupoDisponible),
-                  'Puedes prestar',
-                  store.cupoDisponible <= 0 ? const Color(0xFFB42318) : CrediColors.texto,
+                  soles(AppStore.maximoPorPrestamo),
+                  'Máximo por préstamo',
+                  CrediColors.texto,
                 ),
               ),
               const SizedBox(width: 10),
@@ -1320,7 +1320,7 @@ class HomePage extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'Tope de prestamista pequeño: ${soles(AppStore.topePrestamista)}. Llevas colocados ${soles(store.capitalColocado)}.',
+            'Cada préstamo nuevo puede ser de hasta ${soles(AppStore.maximoPorPrestamo)}. Puedes registrar varios.',
             style: const TextStyle(color: CrediColors.muted, fontSize: 12),
           ),
           const SizedBox(height: 18),
@@ -2534,15 +2534,10 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
   DateTime fechaEmision = DateTime.now();
   bool _guardando = false;
 
-  @override
-  void initState() {
-    super.initState();
-    final cupo = store.cupoDisponible;
-    if (cupo <= 0) {
-      monto.text = '';
-    } else if (cupo < 800) {
-      monto.text = cupo.toStringAsFixed(2);
-    }
+  double get _maximoNuevo {
+    final pedido = adminStore.parametros.montoMaximo;
+    if (pedido <= 0 || pedido > AppStore.maximoPorPrestamo) return AppStore.maximoPorPrestamo;
+    return pedido;
   }
 
   String get _fechaTexto =>
@@ -2587,17 +2582,8 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
       return;
     }
     final reglas = adminStore.parametros;
-    final cupo = store.cupoDisponible;
-    final techo = cupo < reglas.montoMaximo ? cupo : reglas.montoMaximo;
-    if (m == null || !m.isFinite || m < 1 || m > techo + 0.001) {
-      aviso(
-        context,
-        m != null && m > reglas.montoMaximo
-            ? 'El administrador limitó cada préstamo a ${soles(reglas.montoMaximo)}.'
-            : cupo <= 0
-                ? 'Ya colocaste ${soles(AppStore.topePrestamista)}. Espera a finalizar o cancelar un préstamo para prestar de nuevo.'
-                : 'Puedes prestar hasta ${soles(techo)}. El tope del prestamista es ${soles(AppStore.topePrestamista)}.',
-      );
+    if (m == null || !m.isFinite || m < 1 || m > _maximoNuevo + 0.001) {
+      aviso(context, 'Cada préstamo nuevo puede ser de S/ 1 a ${soles(_maximoNuevo)}.');
       return;
     }
     if (t == null || !t.isFinite || t < 0 || t > reglas.tasaMaxima) {
@@ -2632,8 +2618,7 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
       titulo: 'Confirmar préstamo',
       mensaje: 'Vas a prestar ${soles(m)} a ${cliente.nombre}.\n'
           '$n cuotas ${frecuencia.toLowerCase()} de ${soles(montoCuotaPrevista)}.\n'
-          'Emisión $_fechaTexto.\n'
-          'Después te quedarán ${soles(cupo - m)} de ${soles(AppStore.topePrestamista)}.',
+          'Emisión $_fechaTexto.',
       boton: 'Registrar',
     );
     if (!confirmar || !mounted) return;
@@ -2750,26 +2735,14 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
               padding: EdgeInsets.only(bottom: 12),
               child: Text('Primero registra un cliente. Sin cliente no se puede crear el préstamo.', style: TextStyle(color: CrediColors.muted, height: 1.35)),
             ),
-          if (store.cupoDisponible <= 0)
-            const Padding(
-              padding: EdgeInsets.only(bottom: 12),
-              child: Text('Ya alcanzaste el tope de S/ 30,000 colocados. Finaliza o cancela un préstamo para prestar de nuevo.', style: TextStyle(color: Color(0xFFB42318), height: 1.35)),
-            ),
           Campo(
             label: 'Monto',
             controller: monto,
             keyboard: const TextInputType.numberWithOptions(decimal: true),
             suffix: 'S/',
-            ayuda: 'Máximo ${soles(adminStore.parametros.montoMaximo)} por préstamo. Te quedan ${soles(store.cupoDisponible)} de ${soles(AppStore.topePrestamista)}.',
+            ayuda: 'Cada préstamo nuevo: hasta ${soles(_maximoNuevo)}. Puedes crear otro después.',
             inputFormatters: [
-              _LimiteNumericoFormatter(
-                maximo: store.cupoDisponible <= 0
-                    ? 0
-                    : (store.cupoDisponible < adminStore.parametros.montoMaximo
-                        ? store.cupoDisponible
-                        : adminStore.parametros.montoMaximo),
-                decimales: 2,
-              ),
+              _LimiteNumericoFormatter(maximo: _maximoNuevo, decimales: 2),
             ],
           ),
           Campo(
@@ -2796,7 +2769,7 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
           const SizedBox(height: 16),
           BotonVino(
             texto: _guardando ? 'Guardando...' : 'Registrar préstamo',
-            onPressed: _guardando || store.clientes.isEmpty || store.cupoDisponible <= 0 ? null : _registrar,
+            onPressed: _guardando || store.clientes.isEmpty ? null : _registrar,
           ),
         ],
       ),

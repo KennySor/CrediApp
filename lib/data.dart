@@ -450,23 +450,8 @@ class AppStore extends ChangeNotifier {
 
   double get porCobrar => prestamos.fold(0, (s, p) => s + p.saldo);
 
-  /// Tope de un prestamista pequeño: capital que puede tener colocado.
-  static const topePrestamista = 30000.0;
-
-  bool _colocaCapital(EstadoPrestamo estado) =>
-      estado == EstadoPrestamo.activo || estado == EstadoPrestamo.atrasado;
-
-  /// Suma de préstamos que todavía están en la calle.
-  double get capitalColocado => prestamos
-      .where((p) => _colocaCapital(p.estado))
-      .fold(0.0, (s, p) => s + p.monto);
-
-  /// Lo que todavía puede prestar sin pasar de S/ 30,000.
-  double get cupoDisponible {
-    final queda = topePrestamista - capitalColocado;
-    if (queda <= 0) return 0;
-    return double.parse(queda.toStringAsFixed(2));
-  }
+  /// Máximo de un préstamo nuevo. No es un tope de toda la cartera.
+  static const maximoPorPrestamo = 10000.0;
 
   int get cuotasVencidas => cuotasPorCobrar
       .where((e) => e.value.estado == EstadoCuota.vencida)
