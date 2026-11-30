@@ -801,6 +801,8 @@ double _numero(dynamic valor) {
 }
 
 String _mensajeErrorPago(Object error) {
+  final red = _mensajeSinConexion(error);
+  if (red != null) return red;
   if (error is PostgrestException) {
     final texto = error.message.trim();
     if (texto.isNotEmpty) return texto;
@@ -809,6 +811,40 @@ String _mensajeErrorPago(Object error) {
     return 'La sesión expiró. Vuelve a iniciar sesión e inténtalo de nuevo.';
   }
   return 'No se pudo registrar el pago. Inténtalo de nuevo.';
+}
+
+String? _mensajeSinConexion(Object error) {
+  final texto = error.toString().toLowerCase();
+  if (texto.contains('socketexception') ||
+      texto.contains('clientexception') ||
+      texto.contains('failed host lookup') ||
+      texto.contains('network') ||
+      texto.contains('connection refused') ||
+      texto.contains('connection abort') ||
+      texto.contains('xmlhttprequest')) {
+    return 'No hay conexión. Revisa tu internet e inténtalo de nuevo.';
+  }
+  return null;
+}
+
+Future<bool> confirmarOperacion(
+  BuildContext context, {
+  required String titulo,
+  required String mensaje,
+  String boton = 'Confirmar',
+}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text(titulo),
+      content: Text(mensaje),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Volver')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(boton)),
+      ],
+    ),
+  );
+  return ok == true;
 }
 
 /// Saldo que la base tiene ahora para esa cuota. `null` si no pertenece al usuario.
@@ -1120,7 +1156,6 @@ class _ShellPageState extends State<ShellPage> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: index,
         height: 68,
-        backgroundColor: Colors.white,
         indicatorColor: CrediColors.rosaSuave,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         onDestinationSelected: (i) => setState(() => index = i),
@@ -1223,20 +1258,45 @@ class HomePage extends StatelessWidget {
             children: [
               Expanded(
                 child: _resumen(
-                  soles(store.cobradoMes),
-                  'Cobrado este mes',
-                  CrediColors.verde,
+                  soles(store.porCobrarHoy),
+                  'Por cobrar hoy',
+                  CrediColors.vino,
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: _resumen(
-                  soles(store.porCobrar),
-                  'Por cobrar',
-                  CrediColors.texto,
+                  '${store.cuotasVencidas}',
+                  store.cuotasVencidas == 1 ? 'Cuota vencida' : 'Cuotas vencidas',
+                  store.cuotasVencidas == 0 ? CrediColors.verde : const Color(0xFFB42318),
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _resumen(
+                  soles(store.cupoDisponible),
+                  'Puedes prestar',
+                  store.cupoDisponible <= 0 ? const Color(0xFFB42318) : CrediColors.texto,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _resumen(
+                  soles(store.cobradoMes),
+                  'Cobrado este mes',
+                  CrediColors.verde,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Tope de prestamista pequeño: ${soles(AppStore.topePrestamista)}. Llevas colocados ${soles(store.capitalColocado)}.',
+            style: const TextStyle(color: CrediColors.muted, fontSize: 12),
           ),
           const SizedBox(height: 18),
           const Text(
@@ -1341,13 +1401,28 @@ class HomePage extends StatelessWidget {
           ),
 
           if (proximas.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 16),
-              child: Center(
-                child: Text(
-                  'No hay cuotas pendientes',
-                  style: TextStyle(color: CrediColors.muted),
-                ),
+            Tarjeta(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    store.prestamos.isEmpty
+                        ? 'Todavía no tienes préstamos. Crea el primero y aquí verás qué cobrar.'
+                        : 'No hay cuotas pendientes. Tu cartera está al día.',
+                    style: const TextStyle(color: CrediColors.muted, height: 1.35),
+                  ),
+                  if (store.prestamos.isEmpty)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const NuevoPrestamoPage()),
+                        ),
+                        child: const Text('Nuevo préstamo'),
+                      ),
+                    ),
+                ],
               ),
             ),
           ...proximas.map((e) {
@@ -1689,6 +1764,21 @@ class _PerfilPageState extends State<PerfilPage> {
                 : null,
           ),
           const SizedBox(height: 16),
+          ListenableBuilder(
+            listenable: temaOscuro,
+            builder: (context, _) => SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Modo oscuro', style: TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: const Text('El menú se oscurece. Las fichas siguen claras para leerse bien.'),
+              value: temaOscuro.value,
+              activeThumbColor: CrediColors.vino,
+              onChanged: (valor) async {
+                temaOscuro.value = valor;
+                final prefs = await SharedPreferences.getInstance();
+                await prefs.setBool('tema_oscuro', valor);
+              },
+            ),
+          ),
           Tarjeta(
             onTap: () => Navigator.push(
               context,
@@ -1774,7 +1864,7 @@ class _ClientesPageState extends State<ClientesPage> {
       if (!mounted) return;
       setState(() {
         _cargando = false;
-        _error = 'Error de Supabase: $e';
+        _error = _mensajeSinConexion(e) ?? 'No se pudieron cargar tus clientes. Inténtalo de nuevo.';
       });
     }
   }
@@ -1804,7 +1894,15 @@ class _ClientesPageState extends State<ClientesPage> {
             const SizedBox(height: 12),
             if (_cargando) const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator())),
             if (_error != null) Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text(_error!, style: const TextStyle(color: Colors.red))),
-            if (!_cargando && _error == null) Text('${lista.length} clientes', style: const TextStyle(color: CrediColors.muted, fontWeight: FontWeight.w600)),
+            if (!_cargando && _error == null && lista.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 18),
+                child: Text(
+                  'Aún no hay clientes. Toca + y registra el primero con su DNI.',
+                  style: TextStyle(color: CrediColors.muted, height: 1.35),
+                ),
+              ),
+            if (!_cargando && _error == null && lista.isNotEmpty) Text('${lista.length} clientes', style: const TextStyle(color: CrediColors.muted, fontWeight: FontWeight.w600)),
             const SizedBox(height: 8),
             if (!_cargando && _error == null) ...lista.map((c) => Padding(
               padding: const EdgeInsets.only(bottom: 8),
@@ -1848,16 +1946,41 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
 
   bool get editando => widget.cliente != null;
   bool _guardando = false;
+  final _form = GlobalKey<FormState>();
+
+  String? _validarNombre(String? valor) {
+    if (editando) return null;
+    final texto = (valor ?? '').trim();
+    if (texto.isEmpty) return 'Ingresa los nombres y apellidos';
+    if (!RegExp(r"^[a-zA-ZáéíóúÁÉÍÓÚüÜñÑ'’\- ]+$").hasMatch(texto)) {
+      return 'Solo letras y espacios';
+    }
+    return null;
+  }
+
+  String? _validarDni(String? valor) {
+    if (editando) return null;
+    final texto = (valor ?? '').trim();
+    if (!RegExp(r'^\d{8}$').hasMatch(texto)) return 'El DNI debe tener 8 dígitos';
+    final repetido = store.clientes.any((c) => c.dni == texto);
+    if (repetido) return 'Ese DNI ya está registrado';
+    return null;
+  }
+
+  String? _validarTelefono(String? valor) {
+    final texto = (valor ?? '').trim();
+    if (texto.length != 9 || !texto.startsWith('9')) {
+      return '9 dígitos y debe empezar con 9';
+    }
+    return null;
+  }
 
   Future<void> _guardarCliente() async {
     if (_guardando) return;
+    if (!_form.currentState!.validate()) return;
     final nombreIngresado = nombre.text.trim();
     final dniIngresado = dni.text.trim();
     final telefonoIngresado = telefono.text.trim();
-    if (telefonoIngresado.length != 9 || !telefonoIngresado.startsWith('9')) { aviso(context, 'El teléfono debe tener 9 dígitos y empezar con 9'); return; }
-    if (!editando && nombreIngresado.isEmpty) { aviso(context, 'Ingresa los nombres y apellidos'); return; }
-    if (!editando && !RegExp(r"^[a-zA-ZáéíóúÁÉÍÓÚüÜñÑ'’\- ]+$").hasMatch(nombreIngresado)) { aviso(context, 'El nombre solo puede contener letras y espacios'); return; }
-    if (!editando && !RegExp(r'^\d{8}$').hasMatch(dniIngresado)) { aviso(context, 'El DNI debe tener exactamente 8 dígitos'); return; }
     final usuario = Supabase.instance.client.auth.currentUser;
     if (usuario == null) { aviso(context, 'Tu sesión ha caducado. Inicia sesión nuevamente.'); return; }
     setState(() => _guardando = true);
@@ -1870,10 +1993,18 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
         store.agregarCliente(Cliente(id: fila['id'].toString(), nombre: fila['nombre_cliente'].toString(), dni: fila['dni_cliente'].toString(), telefono: fila['telefono_cliente'].toString(), direccion: (fila['direccion_cliente'] ?? '').toString()));
       }
       if (!mounted) return;
-      aviso(context, 'Cliente guardado en Supabase');
+      aviso(context, 'Cliente guardado');
       Navigator.pop(context);
     } catch (e) {
-      if (mounted) aviso(context, 'No se pudo guardar en Supabase. Revisa las columnas de la tabla clientes y sus políticas RLS.');
+      if (!mounted) return;
+      final texto = e.toString().toLowerCase();
+      aviso(
+        context,
+        _mensajeSinConexion(e) ??
+            (texto.contains('duplicate') || texto.contains('23505')
+                ? 'Ese DNI ya está registrado.'
+                : 'No se pudo guardar el cliente. Inténtalo de nuevo.'),
+      );
     } finally { if (mounted) setState(() => _guardando = false); }
   }
 
@@ -1881,13 +2012,18 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: barra(editando ? 'Editar cliente' : 'Nuevo cliente'),
-      body: ListView(
+      body: Form(
+        key: _form,
+        child: ListView(
         padding: const EdgeInsets.all(20),
         children: [
           Campo(
             label: 'Nombres y apellidos',
             controller: nombre,
             readOnly: editando,
+            hint: 'María López',
+            ayuda: 'Como figura en el DNI',
+            validator: _validarNombre,
             inputFormatters: [
               FilteringTextInputFormatter.allow(
                 RegExp(r"[a-zA-ZáéíóúÁÉÍÓÚüÜñÑ'’\- ]"),
@@ -1899,6 +2035,9 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
             controller: dni,
             keyboard: TextInputType.number,
             readOnly: editando,
+            hint: '12345678',
+            ayuda: '8 dígitos, sin repetir otro cliente',
+            validator: _validarDni,
             inputFormatters: [
               FilteringTextInputFormatter.digitsOnly,
               LengthLimitingTextInputFormatter(8),
@@ -1908,12 +2047,15 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
             label: 'Teléfono',
             controller: telefono,
             keyboard: TextInputType.phone,
+            hint: '987654321',
+            ayuda: '9 dígitos y empieza con 9',
+            validator: _validarTelefono,
             inputFormatters: [
               FilteringTextInputFormatter.digitsOnly,
               LengthLimitingTextInputFormatter(9),
             ],
           ),
-          Campo(label: 'Dirección', controller: direccion),
+          Campo(label: 'Dirección', controller: direccion, hint: 'Av. Ejemplo 123'),
           if (editando)
             const Padding(
               padding: EdgeInsets.only(bottom: 12),
@@ -1927,6 +2069,7 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
             onPressed: _guardando ? null : _guardarCliente,
           ),
         ],
+        ),
       ),
     );
   }
@@ -2166,9 +2309,12 @@ class _PrestamosPageState extends State<PrestamosPage> {
   @override
   Widget build(BuildContext context) {
     final lista = store.prestamos.where((p) {
-      final cliente = store.clienteDe(p.clienteId).nombre.toLowerCase();
+      final coincidencias = store.clientes.where((c) => c.id == p.clienteId);
+      final cliente = coincidencias.isEmpty ? '' : coincidencias.first.nombre.toLowerCase();
+      final dni = coincidencias.isEmpty ? '' : coincidencias.first.dni;
       final okTexto =
           cliente.contains(q.toLowerCase()) ||
+          dni.contains(q) ||
           p.codigo.contains(q) ||
           etiquetaEstado(p.estado).toLowerCase().contains(q.toLowerCase());
       final okEstado =
@@ -2203,7 +2349,7 @@ class _PrestamosPageState extends State<PrestamosPage> {
               onChanged: (v) => setState(() => q = v),
               decoration: const InputDecoration(
                 prefixIcon: Icon(Icons.search),
-                hintText: 'Filtrar por cliente o estado',
+                hintText: 'Buscar por cliente, DNI o estado',
               ),
             ),
             const SizedBox(height: 10),
@@ -2241,9 +2387,29 @@ class _PrestamosPageState extends State<PrestamosPage> {
                 ]),
               ),
             if (!_cargando && _errorCarga == null && lista.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: Text('Aún no tienes préstamos registrados')),
+              Padding(
+                padding: const EdgeInsets.all(8),
+                child: Tarjeta(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        q.isEmpty && filtro == 'Todos'
+                            ? 'Aún no tienes préstamos. Registra uno cuando ya tengas un cliente.'
+                            : 'No hay préstamos con ese filtro.',
+                        style: const TextStyle(color: CrediColors.muted, height: 1.35),
+                      ),
+                      if (q.isEmpty && filtro == 'Todos')
+                        TextButton(
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => const NuevoPrestamoPage()),
+                          ),
+                          child: const Text('Nuevo préstamo'),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             if (!_cargando && _errorCarga == null) ...lista.map((p) {
               final coincidenciasCliente = store.clientes.where((x) => x.id == p.clienteId).toList();
@@ -2341,6 +2507,17 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
   DateTime fechaEmision = DateTime.now();
   bool _guardando = false;
 
+  @override
+  void initState() {
+    super.initState();
+    final cupo = store.cupoDisponible;
+    if (cupo <= 0) {
+      monto.text = '';
+    } else if (cupo < 800) {
+      monto.text = cupo.toStringAsFixed(2);
+    }
+  }
+
   String get _fechaTexto =>
       '${fechaEmision.day.toString().padLeft(2, '0')}/${fechaEmision.month.toString().padLeft(2, '0')}/${fechaEmision.year}';
 
@@ -2382,8 +2559,14 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
       aviso(context, 'Selecciona un cliente válido');
       return;
     }
-    if (m == null || !m.isFinite || m < 1 || m > 300000) {
-      aviso(context, 'El monto debe estar entre S/ 1 y S/ 300,000');
+    final cupo = store.cupoDisponible;
+    if (m == null || !m.isFinite || m < 1 || m > cupo + 0.001) {
+      aviso(
+        context,
+        cupo <= 0
+            ? 'Ya colocaste ${soles(AppStore.topePrestamista)}. Espera a finalizar o cancelar un préstamo para prestar de nuevo.'
+            : 'Puedes prestar hasta ${soles(cupo)}. El tope del prestamista es ${soles(AppStore.topePrestamista)}.',
+      );
       return;
     }
     if (t == null || !t.isFinite || t < 0 || t > 100) {
@@ -2409,6 +2592,19 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
       aviso(context, 'Inicia sesión para registrar el préstamo');
       return;
     }
+
+    final cliente = store.clientes.firstWhere((c) => c.id == clienteId);
+    final montoCuotaPrevista = (m * (1 + t / 100)) / n;
+    final confirmar = await confirmarOperacion(
+      context,
+      titulo: 'Confirmar préstamo',
+      mensaje: 'Vas a prestar ${soles(m)} a ${cliente.nombre}.\n'
+          '$n cuotas ${frecuencia.toLowerCase()} de ${soles(montoCuotaPrevista)}.\n'
+          'Emisión $_fechaTexto.\n'
+          'Después te quedarán ${soles(cupo - m)} de ${soles(AppStore.topePrestamista)}.',
+      boton: 'Registrar',
+    );
+    if (!confirmar || !mounted) return;
 
     setState(() => _guardando = true);
     String? prestamoId;
@@ -2486,7 +2682,9 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
           await Supabase.instance.client.from('prestamos').delete().eq('id', prestamoId).eq('usuario_id', usuario.id);
         } catch (_) {}
       }
-      if (mounted) aviso(context, 'No se pudo guardar el préstamo y sus cuotas en Supabase: $e');
+      if (mounted) {
+        aviso(context, _mensajeSinConexion(e) ?? 'No se pudo guardar el préstamo. Inténtalo de nuevo.');
+      }
     } finally {
       if (mounted) setState(() => _guardando = false);
     }
@@ -2515,7 +2713,24 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
             onChanged: _guardando ? null : (v) => setState(() => clienteId = v),
           ),
           const SizedBox(height: 14),
-          Campo(label: 'Monto (S/ 1–300,000)', controller: monto, keyboard: const TextInputType.numberWithOptions(decimal: true), suffix: 'S/', inputFormatters: [_LimiteNumericoFormatter(maximo: 300000, decimales: 2)]),
+          if (store.clientes.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: Text('Primero registra un cliente. Sin cliente no se puede crear el préstamo.', style: TextStyle(color: CrediColors.muted, height: 1.35)),
+            ),
+          if (store.cupoDisponible <= 0)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: Text('Ya alcanzaste el tope de S/ 30,000 colocados. Finaliza o cancela un préstamo para prestar de nuevo.', style: TextStyle(color: Color(0xFFB42318), height: 1.35)),
+            ),
+          Campo(
+            label: 'Monto',
+            controller: monto,
+            keyboard: const TextInputType.numberWithOptions(decimal: true),
+            suffix: 'S/',
+            ayuda: 'Te quedan ${soles(store.cupoDisponible)} de ${soles(AppStore.topePrestamista)}',
+            inputFormatters: [_LimiteNumericoFormatter(maximo: store.cupoDisponible <= 0 ? 0 : store.cupoDisponible, decimales: 2)],
+          ),
           Campo(label: 'Tasa de interés (0–100%)', controller: tasa, keyboard: const TextInputType.numberWithOptions(decimal: true), suffix: '%', inputFormatters: [_LimiteNumericoFormatter(maximo: 100, decimales: 2)]),
           Campo(label: 'Número de cuotas (según frecuencia)', controller: cuotas, keyboard: TextInputType.number, inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(2)]),
           const Text('Frecuencia de pago', style: TextStyle(fontWeight: FontWeight.w600)),
@@ -2530,9 +2745,12 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
           const SizedBox(height: 8),
           OutlinedButton.icon(onPressed: _guardando ? null : _elegirFecha, icon: const Icon(Icons.calendar_today), label: Text(_fechaTexto)),
           const SizedBox(height: 8),
-          const Text('Monto máximo S/ 300,000 · tasa máxima 100%. Cuotas: semanal hasta 52, quincenal hasta 24 y mensual hasta 12. Fecha: hoy o dentro de los próximos 30 días.', style: TextStyle(fontSize: 12, color: Colors.grey)),
+          const Text('Tasa máxima 100%. Cuotas: semanal hasta 52, quincenal hasta 24 y mensual hasta 12. La fecha puede ser hoy o dentro de los próximos 30 días.', style: TextStyle(fontSize: 12, color: Colors.grey)),
           const SizedBox(height: 16),
-          BotonVino(texto: _guardando ? 'Guardando...' : 'Registrar préstamo', onPressed: _guardando ? null : _registrar),
+          BotonVino(
+            texto: _guardando ? 'Guardando...' : 'Registrar préstamo',
+            onPressed: _guardando || store.clientes.isEmpty || store.cupoDisponible <= 0 ? null : _registrar,
+          ),
         ],
       ),
     );
@@ -2567,14 +2785,25 @@ class CronogramaPage extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               ...actual.cuotas.map((c) {
-                final estado = c.saldoPendiente <= 0.001 || c.estado == EstadoCuota.pagada
+                final pagada = c.saldoPendiente <= 0.001 || c.estado == EstadoCuota.pagada;
+                final vencida = !pagada && c.estado == EstadoCuota.vencida;
+                final parcial = !pagada && !vencida && c.montoPagado > 0;
+                final estado = pagada
                     ? 'PAGADA'
-                    : c.estado == EstadoCuota.vencida
+                    : vencida
                         ? 'VENCIDA'
-                        : c.montoPagado > 0 ? 'ABONO PARCIAL' : 'PENDIENTE';
+                        : parcial ? 'ABONO PARCIAL' : 'PENDIENTE';
+                final colorCuota = pagada
+                    ? CrediColors.verdeSuave
+                    : vencida
+                        ? const Color(0xFFFEE4E2)
+                        : parcial
+                            ? const Color(0xFFFFF4E5)
+                            : Colors.white;
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Tarjeta(
+                    color: colorCuota,
                     child: Row(
                       children: [
                         Expanded(
@@ -2904,6 +3133,17 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
         .toList();
     seleccion = widget.cuota ?? (pend.isEmpty ? null : pend.first);
     monto.text = seleccion?.saldoPendiente.toStringAsFixed(2) ?? '';
+    monto.addListener(() {
+      if (mounted) setState(() {});
+    });
+  }
+
+  bool get _montoCabe {
+    final cuota = seleccion;
+    if (cuota == null) return false;
+    final m = double.tryParse(monto.text.trim().replaceAll(',', '.'));
+    if (m == null || !m.isFinite || m <= 0) return false;
+    return m <= cuota.saldoPendiente + 0.001;
   }
 
   @override
@@ -2986,7 +3226,11 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Tarjeta(
-                color: sel ? CrediColors.rosaSuave : Colors.white,
+                color: sel
+                    ? CrediColors.rosaSuave
+                    : cuota.estado == EstadoCuota.vencida
+                        ? const Color(0xFFFEE4E2)
+                        : Colors.white,
                 onTap: _guardando
                     ? null
                     : () => setState(() {
@@ -3031,9 +3275,12 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
           Campo(
             label: 'Monto recibido',
             controller: monto,
-            keyboard: TextInputType.number,
+            keyboard: const TextInputType.numberWithOptions(decimal: true),
             suffix: 'S/',
             locked: _guardando,
+            ayuda: seleccion == null
+                ? 'Elige una cuota'
+                : 'Máximo ${soles(seleccion!.saldoPendiente)}. No puede ser mayor.',
           ),
           Campo(
             label: 'Fecha',
@@ -3064,7 +3311,7 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
           BotonVino(
             texto: 'Registrar pago',
             cargando: _guardando,
-            onPressed: seleccion == null || _guardando ? null : () async {
+            onPressed: !_montoCabe || _guardando ? null : () async {
               final cuota = seleccion!;
               final m = double.tryParse(monto.text.trim().replaceAll(',', '.'));
               if (m == null || !m.isFinite || m <= 0) {
@@ -3088,6 +3335,14 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
               }
               final montoPago = double.parse(m.toStringAsFixed(2));
               final fechaSql = '${fechaElegida.year.toString().padLeft(4, '0')}-${fechaElegida.month.toString().padLeft(2, '0')}-${fechaElegida.day.toString().padLeft(2, '0')}';
+              final cliente = store.clienteDe(p.clienteId);
+              final confirmar = await confirmarOperacion(
+                context,
+                titulo: 'Confirmar pago',
+                mensaje: 'Registrar ${soles(montoPago)} de ${cliente.nombre}, cuota ${cuota.numero}, con fecha ${fecha.text}.',
+                boton: 'Guardar pago',
+              );
+              if (!confirmar || !mounted) return;
               setState(() => _guardando = true);
               try {
                 final saldoReal = await _saldoRegistrado(cuota.id!);

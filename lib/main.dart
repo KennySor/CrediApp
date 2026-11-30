@@ -2,6 +2,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'acceso.dart';
@@ -43,6 +44,8 @@ Future<void> main() async {
   }
 
   await iniciarReceptorRecuperacion();
+  final prefs = await SharedPreferences.getInstance();
+  temaOscuro.value = prefs.getBool('tema_oscuro') ?? false;
   runApp(const CrediApp());
 }
 
@@ -102,12 +105,14 @@ class CrediApp extends StatelessWidget {
       animation: store,
       builder: (context, _) {
         return ListenableBuilder(
-          listenable: recuperacionPorCorreo,
+          listenable: Listenable.merge([recuperacionPorCorreo, temaOscuro]),
           builder: (context, _) {
             return MaterialApp(
               title: 'CrediAPP',
               debugShowCheckedModeBanner: false,
               theme: crediTheme(),
+              darkTheme: crediTheme(brillo: Brightness.dark),
+              themeMode: temaOscuro.value ? ThemeMode.dark : ThemeMode.light,
               home: const PuertaApp(),
             );
           },

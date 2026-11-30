@@ -20,6 +20,7 @@ class Campo extends StatelessWidget {
     this.inputFormatters,
     this.autofillHints,
     this.hint,
+    this.ayuda,
   });
 
   final String label;
@@ -37,6 +38,7 @@ class Campo extends StatelessWidget {
   final List<TextInputFormatter>? inputFormatters;
   final Iterable<String>? autofillHints;
   final String? hint;
+  final String? ayuda;
 
   @override
   Widget build(BuildContext context) {
@@ -45,7 +47,7 @@ class Campo extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontWeight: FontWeight.w600, color: CrediColors.texto)),
+          Text(label, style: TextStyle(fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.onSurface)),
           const SizedBox(height: 8),
           TextFormField(
             controller: controller,
@@ -60,6 +62,9 @@ class Campo extends StatelessWidget {
             style: TextStyle(color: locked ? CrediColors.muted : CrediColors.texto),
             decoration: InputDecoration(
               hintText: hint,
+              helperText: ayuda,
+              helperMaxLines: 2,
+              helperStyle: const TextStyle(color: CrediColors.muted, fontSize: 12),
               suffixText: suffix,
               prefixIcon: prefixIcon,
               suffixIcon: locked ? const Icon(Icons.lock_outline, size: 20) : suffixIcon,
@@ -229,17 +234,22 @@ class ChipEstado extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final atrasado = texto.contains('ATRAS') || texto.contains('VENC');
+    final pendiente = texto.contains('PEND') || texto.contains('PARCIAL') || texto.contains('ABONO');
     final cancelado = texto.contains('CANCEL') || texto.contains('SIN');
     final color = atrasado
         ? const Color(0xFFB42318)
-        : cancelado
-            ? const Color(0xFF175CD3)
-            : CrediColors.verde;
+        : pendiente
+            ? const Color(0xFFB54708)
+            : cancelado
+                ? const Color(0xFF175CD3)
+                : CrediColors.verde;
     final fondo = atrasado
         ? const Color(0xFFFEE4E2)
-        : cancelado
-            ? const Color(0xFFE8F0FE)
-            : CrediColors.verdeSuave;
+        : pendiente
+            ? const Color(0xFFFFF4E5)
+            : cancelado
+                ? const Color(0xFFE8F0FE)
+                : CrediColors.verdeSuave;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(20)),
@@ -279,7 +289,10 @@ class Tarjeta extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: onTap,
-        child: Padding(padding: const EdgeInsets.all(14), child: child),
+        child: DefaultTextStyle.merge(
+          style: const TextStyle(color: CrediColors.texto),
+          child: Padding(padding: const EdgeInsets.all(14), child: child),
+        ),
       ),
     );
   }
@@ -287,8 +300,6 @@ class Tarjeta extends StatelessWidget {
 
 PreferredSizeWidget barra(String titulo, {List<Widget>? actions}) {
   return AppBar(
-    backgroundColor: CrediColors.fondo,
-    foregroundColor: CrediColors.texto,
     elevation: 0,
     centerTitle: true,
     title: Text(titulo, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),

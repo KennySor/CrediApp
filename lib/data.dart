@@ -450,6 +450,42 @@ class AppStore extends ChangeNotifier {
 
   double get porCobrar => prestamos.fold(0, (s, p) => s + p.saldo);
 
+  /// Tope de un prestamista pequeño: capital que puede tener colocado.
+  static const topePrestamista = 30000.0;
+
+  bool _colocaCapital(EstadoPrestamo estado) =>
+      estado == EstadoPrestamo.activo || estado == EstadoPrestamo.atrasado;
+
+  /// Suma de préstamos que todavía están en la calle.
+  double get capitalColocado => prestamos
+      .where((p) => _colocaCapital(p.estado))
+      .fold(0.0, (s, p) => s + p.monto);
+
+  /// Lo que todavía puede prestar sin pasar de S/ 30,000.
+  double get cupoDisponible {
+    final queda = topePrestamista - capitalColocado;
+    if (queda <= 0) return 0;
+    return double.parse(queda.toStringAsFixed(2));
+  }
+
+  int get cuotasVencidas => cuotasPorCobrar
+      .where((e) => e.value.estado == EstadoCuota.vencida)
+      .length;
+
+  /// Saldo de cuotas que vencen hoy o que ya vencieron.
+  double get porCobrarHoy {
+    final ahora = DateTime.now();
+    final hoy = DateTime(ahora.year, ahora.month, ahora.day);
+    var total = 0.0;
+    for (final entrada in cuotasPorCobrar) {
+      final fecha = parseFecha(entrada.value.fecha);
+      if (fecha == null) continue;
+      final dia = DateTime(fecha.year, fecha.month, fecha.day);
+      if (!dia.isAfter(hoy)) total += entrada.value.saldoPendiente;
+    }
+    return double.parse(total.toStringAsFixed(2));
+  }
+
   List<MapEntry<Prestamo, Cuota>> get cuotasPorCobrar {
     final l = <MapEntry<Prestamo, Cuota>>[];
     for (final p in prestamos.where(
