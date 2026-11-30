@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'acceso.dart';
 import 'data.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -97,10 +98,11 @@ class _LoginPageState extends State<LoginPage> {
       _intentosFallidos = 0;
       seleccionarStoreParaUsuario(correo.text);
 
+      // PuertaSesion decide: admin, prestamista o cuenta suspendida.
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(
-          builder: (_) => ShellPage(
+          builder: (_) => PuertaSesion(
             token: Supabase.instance.client.auth.currentSession?.accessToken ?? '',
           ),
         ),

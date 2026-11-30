@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'auth_url.dart';
+
 /// Pantalla de nueva contraseña después de abrir el botón del correo.
 final recuperacionPorCorreo = ValueNotifier<bool>(false);
 
@@ -88,11 +90,21 @@ class SupabaseAuthService {
   /// Dirección a la que Supabase devuelve el correo. Es la Site URL del proyecto.
   static const retornoRecuperacion = 'http://localhost:3000';
 
+  /// En la web, el correo vuelve a la misma dirección donde está abierta la app
+  /// (por ejemplo http://localhost:52814 con `flutter run -d chrome`).
+  /// Supabase solo la acepta si está en Authentication > URL Configuration >
+  /// Redirect URLs (ej. `http://localhost:*/**`); si no, usa la Site URL
+  /// (http://localhost:3000). En la APK se mantiene http://localhost:3000.
+  static String get destinoRecuperacion {
+    final origen = kIsWeb ? origenRecuperacion() : null;
+    return (origen == null || origen.isEmpty) ? retornoRecuperacion : origen;
+  }
+
   /// Pide el correo sin PKCE, para que el botón traiga la sesión a CrediAPP.
   Future<void> recuperarClave(String correo) async {
     final destino = correo.trim().toLowerCase();
     final uri = Uri.parse('$_supabaseUrl/auth/v1/recover').replace(
-      queryParameters: {'redirect_to': retornoRecuperacion},
+      queryParameters: {'redirect_to': destinoRecuperacion},
     );
     final respuesta = await http.post(
       uri,

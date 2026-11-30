@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'acceso.dart';
 import 'auth_url.dart';
 import 'data.dart';
 import 'recuperacion_local.dart';
@@ -65,7 +66,7 @@ class _PuertaAppState extends State<PuertaApp> {
 
   Widget _abrirPanel(String correo) {
     seleccionarStoreParaUsuario(correo);
-    return ShellPage(
+    return PuertaSesion(
       token: Supabase.instance.client.auth.currentSession?.accessToken,
     );
   }

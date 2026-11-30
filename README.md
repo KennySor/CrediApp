@@ -103,3 +103,43 @@ flutter test test/auth_service_test.dart test/tdd/all_rf_tdd_test.dart
 Universidad Tecnológica del Perú  
 Curso Integrador I: Sistemas - Software  
 Grupo 2
+
+## Rol administrador
+
+Archivos:
+
+```text
+lib/
+  acceso.dart         # al iniciar sesión decide: admin, prestamista o suspendido
+  admin_data.dart     # modelos, AdminApi (Supabase) y AdminStore
+  admin_screens.dart  # interfaz del admin
+test/
+  admin_store_test.dart  # tests con FakeAdminApi
+```
+
+### Requisito: script SQL en Supabase
+
+Ejecutar `CrediAPP-admin-adaptado-v2.sql` en el SQL Editor de Supabase. La app usa sus funciones:
+
+| Función SQL | Dónde se usa |
+|---|---|
+| `mi_estado_cuenta()` | Login: bloquea cuentas suspendidas |
+| `registrar_ficha_prestamista()` | Login: crea la ficha de prestamistas nuevos |
+| `listar_prestamistas()` | Panel, Usuarios y Reportes |
+| `detalle_prestamista()` | Detalle de un prestamista |
+| `cambiar_estado_prestamista()` | Suspender / reactivar |
+
+### Cuenta de administrador
+
+El admin es **`administrador@crediapp.pe`** (lo define `es_administrador()` en el SQL y
+`correoAdministrador` en `admin_data.dart`; si se cambia, cambiar en ambos).
+Crearla en Supabase: Authentication > Users > Add user, marcando *Auto Confirm User*.
+
+### Pantallas del admin
+
+- **Panel**: prestamistas activos, clientes, monto colocado, cuotas vencidas, alertas.
+- **Usuarios**: buscar/filtrar prestamistas, ver su cartera y préstamos, suspender o
+  reactivar, enviar enlace de recuperación de contraseña.
+- **Reportes**: estado de prestamistas, monto colocado y cuotas vencidas por prestamista.
+- **Actividad**: acciones del admin en la sesión (no se guardan en Supabase).
+- **Perfil**: parámetros del sistema (vista previa, no se aplican aún), seguridad, salir.
