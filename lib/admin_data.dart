@@ -23,8 +23,21 @@ const correoAdministrador = 'administrador@crediapp.pe';
 bool esCorreoAdmin(String? correo) =>
     (correo ?? '').trim().toLowerCase() == correoAdministrador;
 
-/// Decide si el usuario autenticado es el administrador.
-bool esAdmin(User? usuario) => esCorreoAdmin(usuario?.email);
+/// Verifica si el usuario autenticado está registrado como administrador
+/// en la tabla public.administradores de Supabase.
+Future<bool> esAdmin(User? usuario) async {
+  if (usuario == null) return false;
+
+  try {
+    final resultado =
+        await Supabase.instance.client.rpc('es_administrador');
+
+    return resultado == true;
+  } catch (e) {
+    debugPrint('Error al verificar el rol de administrador: $e');
+    return false;
+  }
+}
 
 enum EstadoPrestamista { activo, suspendido }
 

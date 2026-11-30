@@ -24,7 +24,7 @@ enum Acceso { admin, prestamista, suspendido }
 Future<Acceso> verificarAcceso() async {
   final db = Supabase.instance.client;
   final usuario = db.auth.currentUser;
-  if (esAdmin(usuario)) return Acceso.admin;
+  if (await esAdmin(usuario)) return Acceso.admin;
 
   try {
     final estado = (await db.rpc('mi_estado_cuenta'))?.toString();
