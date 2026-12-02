@@ -65,6 +65,35 @@ class FakeAdminApi implements AdminApi {
   @override
   Future<void> enviarRecuperacion(String correo) async =>
       correosRecuperacion.add(correo);
+
+  // Simula las tablas actividad_admin y parametros_sistema de Supabase.
+  final actividadGuardada = <Map<String, dynamic>>[];
+  Map<String, dynamic>? parametrosGuardados;
+  Object? fallaHistorial;
+
+  @override
+  Future<List<Actividad>> listarActividad({int limite = 100}) async {
+    if (fallaHistorial != null) throw fallaHistorial!;
+    return actividadGuardada.reversed.take(limite).map(Actividad.fromJson).toList();
+  }
+
+  @override
+  Future<void> registrarActividad(Actividad a) async {
+    if (fallaHistorial != null) throw fallaHistorial!;
+    actividadGuardada.add(a.toJson());
+  }
+
+  @override
+  Future<Map<String, dynamic>?> leerParametros() async {
+    if (falla != null) throw falla!;
+    return parametrosGuardados;
+  }
+
+  @override
+  Future<void> guardarParametros(Map<String, dynamic> datos) async {
+    if (falla != null) throw falla!;
+    parametrosGuardados = Map<String, dynamic>.from(datos);
+  }
 }
 
 void main() {
@@ -172,10 +201,10 @@ void main() {
       expect(esCorreoAdmin('rosa.delgado@prestamosya.pe'), isFalse);
     });
 
-    test('Reiniciar limpia el panel y conserva el historial', () async {
-      TestWidgetsFlutterBinding.ensureInitialized();
+    test('El historial se ve desde otro dispositivo', () async {
       SharedPreferences.setMockInitialValues({});
-      final s = AdminStore(api: FakeAdminApi());
+      final supabase = FakeAdminApi();
+      final s = AdminStore(api: supabase);
       await s.cargar();
       await s.cambiarEstado(s.prestamistas.first, EstadoPrestamista.suspendido);
       s.reiniciar();
@@ -183,24 +212,59 @@ void main() {
       expect(s.cargado, isFalse);
       expect(s.actividad, isNotEmpty);
 
-      final otro = AdminStore(api: FakeAdminApi());
-      await otro.cargarPersistido();
+      // Otro teléfono con la misma cuenta: mismo Supabase, sin datos locales.
+      SharedPreferences.setMockInitialValues({});
+      final otro = AdminStore(api: supabase);
+      await otro.cargar();
       expect(otro.actividad.single.accion, contains('Suspendió'));
+      expect(otro.errorActividad, isNull);
     });
 
-    test('Los parámetros quedan guardados y se vuelven a leer', () async {
-      TestWidgetsFlutterBinding.ensureInitialized();
+    test('Los parámetros se ven desde otro dispositivo', () async {
       SharedPreferences.setMockInitialValues({});
-      final s = AdminStore(api: FakeAdminApi());
+      final supabase = FakeAdminApi();
+      final s = AdminStore(api: supabase);
       s.parametros.montoMaximo = 8000;
       s.parametros.registroAbierto = false;
       await s.guardarParametros();
 
-      final otro = AdminStore(api: FakeAdminApi());
-      await otro.cargarPersistido();
+      SharedPreferences.setMockInitialValues({});
+      final otro = AdminStore(api: supabase);
+      await otro.cargarParametros();
+      await otro.cargarActividad();
       expect(otro.parametros.montoMaximo, 8000);
       expect(otro.parametros.registroAbierto, isFalse);
       expect(otro.actividad.first.accion, contains('parámetros'));
+    });
+
+    test('Sin conexión usa la última copia de los parámetros', () async {
+      SharedPreferences.setMockInitialValues({});
+      final s = AdminStore(api: FakeAdminApi());
+      s.parametros.cuotasMaximas = 20;
+      await s.guardarParametros();
+
+      final sinRed = AdminStore(api: FakeAdminApi(falla: Exception('network')));
+      await sinRed.cargarParametros();
+      expect(sinRed.parametros.cuotasMaximas, 20);
+    });
+
+    test('Si Supabase rechaza los parámetros, se informa el error', () async {
+      final s = AdminStore(api: FakeAdminApi(falla: Exception('x')));
+      await expectLater(s.guardarParametros(), throwsException);
+      expect(s.actividad, isEmpty);
+    });
+
+    test('Si no se puede guardar el historial, se avisa sin bloquear la acción',
+        () async {
+      final api = FakeAdminApi()
+        ..fallaHistorial = const PostgrestException(
+            message: 'Could not find the function public.registrar_actividad_admin',
+            code: 'PGRST202');
+      final s = AdminStore(api: api);
+      await s.cargar();
+      await s.cambiarEstado(s.prestamistas.first, EstadoPrestamista.suspendido);
+      expect(api.cambios['a1'], EstadoPrestamista.suspendido);
+      expect(s.errorActividad, contains('Falta ejecutar el script SQL'));
     });
   });
 }

@@ -47,7 +47,7 @@ Future<void> main() async {
   await iniciarReceptorRecuperacion();
   final prefs = await SharedPreferences.getInstance();
   temaOscuro.value = prefs.getBool('tema_oscuro') ?? false;
-  await adminStore.cargarPersistido();
+  await adminStore.cargarParametros();
   runApp(const CrediApp());
 }
 

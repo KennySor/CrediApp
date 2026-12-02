@@ -41,11 +41,15 @@ class _AdminShellPageState extends State<AdminShellPage> {
   @override
   void initState() {
     super.initState();
-    adminStore.cargarPersistido();
+    adminStore.cargarParametros();
     adminStore.cargar();
   }
 
-  void _ir(int i) => setState(() => index = i);
+  void _ir(int i) {
+    // Al abrir Actividad se traen los cambios hechos desde otros dispositivos.
+    if (i == 3) adminStore.cargarActividad();
+    setState(() => index = i);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1076,7 +1080,7 @@ class AdminReportesPage extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// 4. Actividad (acciones del admin en esta sesión)
+// 4. Actividad (acciones del admin, compartidas en Supabase)
 // ---------------------------------------------------------------------------
 
 class AdminActividadPage extends StatelessWidget {
@@ -1085,30 +1089,42 @@ class AdminActividadPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lista = adminStore.actividad;
+    final error = adminStore.errorActividad;
     return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-        children: [
-          const Center(
-            child: Text('Actividad',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-          ),
-          const SizedBox(height: 4),
-          const Center(
-            child: Text('Queda guardado en este teléfono',
-                style: TextStyle(color: CrediColors.muted)),
-          ),
-          const SizedBox(height: 12),
-          if (lista.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Center(
-                child: Text('Aún no hiciste cambios',
-                    style: TextStyle(color: CrediColors.muted)),
-              ),
+      child: RefreshIndicator(
+        color: CrediColors.vino,
+        onRefresh: adminStore.cargarActividad,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          children: [
+            const Center(
+              child: Text('Actividad',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
             ),
-          ...lista.map((a) => _FilaActividad(a: a)),
-        ],
+            const SizedBox(height: 4),
+            const Center(
+              child: Text('Se ve igual en todos los dispositivos',
+                  style: TextStyle(color: CrediColors.muted)),
+            ),
+            if (error != null) ...[
+              const SizedBox(height: 12),
+              Text(error,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: CrediColors.vino)),
+            ],
+            const SizedBox(height: 12),
+            if (lista.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Center(
+                  child: Text('Aún no hay cambios registrados',
+                      style: TextStyle(color: CrediColors.muted)),
+                ),
+              ),
+            ...lista.map((a) => _FilaActividad(a: a)),
+          ],
+        ),
       ),
     );
   }
@@ -1309,6 +1325,7 @@ class _AdminParametrosPageState extends State<AdminParametrosPage> {
 
   Future<void> _guardar() async {
     if (!_form.currentState!.validate()) return;
+    final anterior = p.toJson();
     p
       ..tasaMaxima = double.parse(tasa.text.trim())
       ..cuotasMaximas = int.parse(cuotas.text.trim())
@@ -1318,7 +1335,15 @@ class _AdminParametrosPageState extends State<AdminParametrosPage> {
       ..diasAvisoVencimiento = int.parse(dias.text.trim())
       ..registroAbierto = registroAbierto
       ..recordatoriosAutomaticos = recordatorios;
-    await adminStore.guardarParametros();
+    try {
+      await adminStore.guardarParametros();
+    } catch (e) {
+      // No se guardó en Supabase: se vuelve a los valores anteriores.
+      p.cargarDesde(anterior);
+      if (!mounted) return;
+      aviso(context, 'No se guardaron los parámetros: ${mensajeErrorAdmin(e)}');
+      return;
+    }
     if (!mounted) return;
     Navigator.pop(context);
     aviso(context, 'Parámetros guardados. Ya se aplican a los préstamos y al acceso.');

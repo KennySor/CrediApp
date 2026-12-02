@@ -151,7 +151,8 @@ class PrestamoAdmin {
 
 enum TipoActividad { cuenta, seguridad }
 
-/// Acción del administrador. Queda guardada en el teléfono.
+/// Acción del administrador. Se guarda en la tabla `actividad_admin`
+/// de Supabase, así que se ve igual en todos los dispositivos.
 class Actividad {
   Actividad({
     required this.accion,
@@ -233,6 +234,15 @@ abstract class AdminApi {
   Future<List<PrestamoAdmin>> detallePrestamista(String id);
   Future<void> cambiarEstado(String id, EstadoPrestamista estado);
   Future<void> enviarRecuperacion(String correo);
+
+  /// Historial compartido (tabla `actividad_admin`), del más reciente al más antiguo.
+  Future<List<Actividad>> listarActividad({int limite = 100});
+  Future<void> registrarActividad(Actividad a);
+
+  /// Límites compartidos (tabla `parametros_sistema`, columna `datos`).
+  /// Devuelve null si todavía no hay ninguno guardado.
+  Future<Map<String, dynamic>?> leerParametros();
+  Future<void> guardarParametros(Map<String, dynamic> datos);
 }
 
 class SupabaseAdminApi implements AdminApi {
@@ -268,6 +278,43 @@ class SupabaseAdminApi implements AdminApi {
   @override
   Future<void> enviarRecuperacion(String correo) =>
       supabaseAuthService.recuperarClave(correo);
+
+  // Funciones SQL ya existentes en Supabase (validan el rol en el servidor):
+  //   listar_actividad_admin()                            -> historial
+  //   registrar_actividad_admin(p_accion, p_tipo, p_fecha, p_hora)
+  //   leer_parametros()                                   -> json ({} si no hay)
+  //   guardar_parametros(p_datos json)
+
+  @override
+  Future<List<Actividad>> listarActividad({int limite = 100}) async {
+    final r = _json(await _db.rpc('listar_actividad_admin'));
+    final lista = (r as List? ?? const [])
+        .whereType<Map>()
+        .map((f) => Actividad.fromJson(Map<String, dynamic>.from(f)))
+        .toList();
+    return lista.length > limite ? lista.sublist(0, limite) : lista;
+  }
+
+  @override
+  Future<void> registrarActividad(Actividad a) async {
+    await _db.rpc('registrar_actividad_admin', params: {
+      'p_accion': a.accion,
+      'p_tipo': a.toJson()['tipo'],
+      'p_fecha': a.fecha,
+      'p_hora': a.hora,
+    });
+  }
+
+  @override
+  Future<Map<String, dynamic>?> leerParametros() async {
+    final r = _json(await _db.rpc('leer_parametros'));
+    return r is Map ? Map<String, dynamic>.from(r) : null;
+  }
+
+  @override
+  Future<void> guardarParametros(Map<String, dynamic> datos) async {
+    await _db.rpc('guardar_parametros', params: {'p_datos': datos});
+  }
 }
 
 /// Traduce errores de Supabase a mensajes entendibles.
@@ -277,8 +324,7 @@ String mensajeErrorAdmin(Object e) {
   final codigo = e is PostgrestException ? e.code : null;
   if (codigo == 'PGRST202' || t.contains('could not find the function')) {
     return 'Falta ejecutar el script SQL de administración en Supabase.';
-  }
-  if (t.contains('no tienes permiso')) {
+  }  if (t.contains('no tienes permiso')) {
     return 'Esta cuenta no tiene permisos de administrador en Supabase.';
   }
   if (t.contains('socket') || t.contains('failed host') || t.contains('network')) {
@@ -304,6 +350,9 @@ class AdminStore extends ChangeNotifier {
   bool cargando = false;
   bool cargado = false;
   String? error;
+
+  /// Si el historial no se pudo leer o guardar en Supabase.
+  String? errorActividad;
 
   // ----------------------------- Consultas -----------------------------
 
@@ -350,6 +399,38 @@ class AdminStore extends ChangeNotifier {
       cargando = false;
       notifyListeners();
     }
+    await cargarActividad();
+  }
+
+  /// Trae el historial compartido desde Supabase.
+  Future<void> cargarActividad() async {
+    try {
+      final lista = await api.listarActividad();
+      actividad
+        ..clear()
+        ..addAll(lista);
+      errorActividad = null;
+    } catch (e) {
+      debugPrint('No se pudo leer el historial del administrador: $e');
+      errorActividad = mensajeErrorAdmin(e);
+    }
+    notifyListeners();
+  }
+
+  /// Trae los límites desde Supabase. Si no hay conexión usa la última
+  /// copia guardada en el teléfono.
+  Future<void> cargarParametros() async {
+    try {
+      final datos = await api.leerParametros();
+      if (datos != null && datos.isNotEmpty) {
+        parametros.cargarDesde(datos);
+        await _guardarCopiaParametros();
+      }
+    } catch (e) {
+      debugPrint('No se pudieron leer los parámetros de Supabase: $e');
+      await _leerCopiaParametros();
+    }
+    notifyListeners();
   }
 
   Future<List<PrestamoAdmin>> detalle(Prestamista p) =>
@@ -374,41 +455,16 @@ class AdminStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Guarda los límites en Supabase. Lanza el error para que la pantalla
+  /// lo muestre (si falla, los demás dispositivos no verían el cambio).
   Future<void> guardarParametros() async {
-    await _guardarParametros();
+    await api.guardarParametros(parametros.toJson());
+    await _guardarCopiaParametros();
     await _registrar('Actualizó los parámetros del sistema', TipoActividad.seguridad);
     notifyListeners();
   }
 
-  /// Carga el historial y los límites guardados en el teléfono.
-  Future<void> cargarPersistido() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final crudo = prefs.getString(_claveActividad);
-      if (crudo != null && crudo.isNotEmpty) {
-        final lista = jsonDecode(crudo);
-        if (lista is List) {
-          actividad
-            ..clear()
-            ..addAll(lista.whereType<Map>().map(
-                  (e) => Actividad.fromJson(Map<String, dynamic>.from(e)),
-                ));
-        }
-      }
-      final reglas = prefs.getString(_claveParametros);
-      if (reglas != null && reglas.isNotEmpty) {
-        final mapa = jsonDecode(reglas);
-        if (mapa is Map) {
-          parametros.cargarDesde(Map<String, dynamic>.from(mapa));
-        }
-      }
-    } catch (e) {
-      debugPrint('No se pudo leer el historial del administrador: $e');
-    }
-    notifyListeners();
-  }
-
-  /// Cierra la sesión del panel. El historial y los límites se conservan.
+  /// Cierra la sesión del panel. El historial y los límites quedan en Supabase.
   void reiniciar() {
     prestamistas.clear();
     cargado = false;
@@ -417,47 +473,53 @@ class AdminStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Registra la acción en Supabase. La acción principal ya se hizo, así que
+  /// si el registro falla no se lanza el error: se avisa en Actividad.
   Future<void> _registrar(String accion, TipoActividad tipo) async {
     final ahora = DateTime.now();
-    actividad.insert(
-      0,
-      Actividad(
-        accion: accion,
-        fecha: hoyTexto(),
-        hora:
-            '${ahora.hour.toString().padLeft(2, '0')}:${ahora.minute.toString().padLeft(2, '0')}',
-        tipo: tipo,
-      ),
+    final nueva = Actividad(
+      accion: accion,
+      fecha: hoyTexto(),
+      hora:
+          '${ahora.hour.toString().padLeft(2, '0')}:${ahora.minute.toString().padLeft(2, '0')}',
+      tipo: tipo,
     );
+    actividad.insert(0, nueva);
     if (actividad.length > 100) {
       actividad.removeRange(100, actividad.length);
     }
-    await _guardarActividad();
-  }
-
-  Future<void> _guardarActividad() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        _claveActividad,
-        jsonEncode(actividad.map((a) => a.toJson()).toList()),
-      );
+      await api.registrarActividad(nueva);
+      errorActividad = null;
     } catch (e) {
-      debugPrint('No se pudo guardar el historial: $e');
+      debugPrint('No se pudo guardar el historial en Supabase: $e');
+      errorActividad = mensajeErrorAdmin(e);
     }
   }
 
-  Future<void> _guardarParametros() async {
+  // Copia local de los límites: solo como respaldo sin conexión.
+  Future<void> _guardarCopiaParametros() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_claveParametros, jsonEncode(parametros.toJson()));
     } catch (e) {
-      debugPrint('No se pudieron guardar los parámetros: $e');
+      debugPrint('No se pudo guardar la copia de los parámetros: $e');
+    }
+  }
+
+  Future<void> _leerCopiaParametros() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final reglas = prefs.getString(_claveParametros);
+      if (reglas == null || reglas.isEmpty) return;
+      final mapa = jsonDecode(reglas);
+      if (mapa is Map) parametros.cargarDesde(Map<String, dynamic>.from(mapa));
+    } catch (e) {
+      debugPrint('No se pudo leer la copia de los parámetros: $e');
     }
   }
 }
 
-const _claveActividad = 'crediapp_admin_actividad';
 const _claveParametros = 'crediapp_admin_parametros';
 
 /// Instancia única del panel de administración.

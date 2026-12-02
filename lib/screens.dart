@@ -902,6 +902,9 @@ Future<void> _cargarDatosUsuarioIniciales() async {
   final usuario = db.auth.currentUser;
   if (usuario == null) return;
 
+  // Límites vigentes que definió el administrador (desde cualquier dispositivo).
+  await adminStore.cargarParametros();
+
   try {
     final filasClientes = await db.from('clientes')
         .select('id, nombre_cliente, dni_cliente, telefono_cliente, direccion_cliente')
@@ -1037,6 +1040,23 @@ Future<void> _cargarDatosUsuarioIniciales() async {
                     : EstadoPrestamo.activo,
         cuotas: cuotasFinales,
       ));
+    }
+
+    // Observaciones guardadas en Supabase (aparte, para que un fallo aquí
+    // no impida cargar el resto de la cartera).
+    try {
+      final filasObservaciones = await db.from('observaciones_prestamo')
+          .select('prestamo_id, texto')
+          .eq('usuario_id', usuario.id)
+          .order('creado_en', ascending: false);
+      final porId = {for (final p in prestamos) p.id: p};
+      for (final fila in (filasObservaciones as List)) {
+        porId[(fila['prestamo_id'] ?? '').toString()]
+            ?.observaciones
+            .add((fila['texto'] ?? '').toString());
+      }
+    } catch (e) {
+      debugPrint('No se pudieron cargar las observaciones: $e');
     }
 
     // Persistir el estado calculado para que todas las pantallas y sesiones coincidan.
@@ -4704,6 +4724,46 @@ class ObservacionPage extends StatefulWidget {
 
 class _ObservacionPageState extends State<ObservacionPage> {
   final nota = TextEditingController();
+  bool _guardando = false;
+
+  @override
+  void dispose() {
+    nota.dispose();
+    super.dispose();
+  }
+
+  Future<void> _guardar() async {
+    final texto = nota.text.trim();
+    if (texto.isEmpty) {
+      aviso(context, 'Escribe la observación');
+      return;
+    }
+    setState(() => _guardando = true);
+    try {
+      // Se guarda en Supabase para que se vea en todos los dispositivos.
+      await Supabase.instance.client.from('observaciones_prestamo').insert({
+        'prestamo_id': widget.prestamo.id,
+        'texto': texto,
+      });
+    } catch (e) {
+      debugPrint('No se pudo guardar la observación: $e');
+      if (!mounted) return;
+      setState(() => _guardando = false);
+      final sinTabla = e is PostgrestException &&
+          (e.code == 'PGRST205' || e.code == '42P01');
+      aviso(
+        context,
+        sinTabla
+            ? 'Falta crear la tabla de observaciones en Supabase.'
+            : 'No se pudo guardar la observación. Revisa tu conexión.',
+      );
+      return;
+    }
+    store.agregarObservacion(widget.prestamo, texto);
+    if (!mounted) return;
+    aviso(context, 'Observación guardada');
+    Navigator.pop(context);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -4733,15 +4793,8 @@ class _ObservacionPageState extends State<ObservacionPage> {
           const SizedBox(height: 8),
           BotonVino(
             texto: 'Guardar observación',
-            onPressed: () {
-              if (nota.text.trim().isEmpty) {
-                aviso(context, 'Escribe la observación');
-                return;
-              }
-              store.agregarObservacion(widget.prestamo, nota.text.trim());
-              aviso(context, 'Observación guardada');
-              Navigator.pop(context);
-            },
+            cargando: _guardando,
+            onPressed: _guardando ? null : _guardar,
           ),
         ],
       ),
