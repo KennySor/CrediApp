@@ -106,6 +106,14 @@ class Prestamo {
   int get pagadas => cuotas.where((c) => c.estado == EstadoCuota.pagada).length;
 }
 
+/// La cuota que toca anotar: la de menor número que todavía tiene saldo.
+Cuota? cuotaEnTurno(Prestamo prestamo) {
+  final pendientes = prestamo.cuotas.where((c) => c.saldoPendiente > 0.001).toList()
+    ..sort((a, b) => a.numero.compareTo(b.numero));
+  if (pendientes.isEmpty) return null;
+  return pendientes.first;
+}
+
 class Pago {
   Pago({
     required this.clienteNombre,
@@ -456,6 +464,21 @@ class AppStore extends ChangeNotifier {
   int get cuotasVencidas => cuotasPorCobrar
       .where((e) => e.value.estado == EstadoCuota.vencida)
       .length;
+
+  bool copiaLocal = false;
+  int anotacionesPorSubir = 0;
+
+  /// Cuotas de hoy o atrasadas. Es la lista que el prestamista anota en la calle.
+  List<MapEntry<Prestamo, Cuota>> get paraAnotarHoy {
+    final ahora = DateTime.now();
+    final hoy = DateTime(ahora.year, ahora.month, ahora.day);
+    return cuotasPorCobrar.where((e) {
+      final fecha = parseFecha(e.value.fecha);
+      if (fecha == null) return false;
+      final dia = DateTime(fecha.year, fecha.month, fecha.day);
+      return !dia.isAfter(hoy);
+    }).toList();
+  }
 
   /// Saldo de cuotas que vencen hoy o que ya vencieron.
   double get porCobrarHoy {

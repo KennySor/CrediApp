@@ -10,6 +10,7 @@ import 'auth_repository.dart';
 import 'auth_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
+import 'cuaderno_local.dart';
 import 'recuperacion_local.dart';
 import 'supabase_auth_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -825,17 +826,52 @@ String _mensajeErrorPago(Object error) {
 }
 
 String? _mensajeSinConexion(Object error) {
-  final texto = error.toString().toLowerCase();
-  if (texto.contains('socketexception') ||
-      texto.contains('clientexception') ||
-      texto.contains('failed host lookup') ||
-      texto.contains('network') ||
-      texto.contains('connection refused') ||
-      texto.contains('connection abort') ||
-      texto.contains('xmlhttprequest')) {
+  if (esFalloDeRed(error)) {
     return 'No hay conexión. Revisa tu internet e inténtalo de nuevo.';
   }
   return null;
+}
+
+Future<void> _subirAnotacion(AnotacionPendiente anotacion) async {
+  final db = Supabase.instance.client;
+  final usuario = db.auth.currentUser;
+  if (usuario == null) {
+    throw Exception('SocketException');
+  }
+  if (anotacion.tipo == 'tachado') {
+    final id = (anotacion.datos['prestamoId'] ?? '').toString();
+    if (id.isEmpty) return;
+    await db
+        .from('prestamos')
+        .update({'estado_prestamo': 'cancelado'})
+        .eq('id', id)
+        .eq('usuario_id', usuario.id);
+    try {
+      await db
+          .from('recordatorios')
+          .delete()
+          .eq('prestamo_id', id)
+          .eq('usuario_id', usuario.id);
+    } catch (e) {
+      if (esFalloDeRed(e)) rethrow;
+    }
+    return;
+  }
+  if (anotacion.tipo != 'cobro') return;
+  final cuotaId = (anotacion.datos['cuotaId'] ?? '').toString();
+  final monto = (anotacion.datos['monto'] as num?)?.toDouble() ?? 0;
+  final fecha = (anotacion.datos['fecha'] ?? '').toString();
+  if (cuotaId.isEmpty || monto <= 0 || fecha.isEmpty) return;
+  final saldo = await _saldoRegistrado(cuotaId);
+  if (saldo == null || saldo <= 0.001) return;
+  final enviar = double.parse((monto <= saldo ? monto : saldo).toStringAsFixed(2));
+  await db.rpc('registrar_pago_cuota', params: {
+    'p_cuota_id': cuotaId,
+    'p_monto': enviar,
+    'p_fecha_pago': fecha,
+    'p_metodo_pago': 'efectivo',
+    'p_tipo_movimiento': 'abono',
+  });
 }
 
 bool _dentroDelAviso(Cuota cuota) {
@@ -904,6 +940,13 @@ Future<void> _cargarDatosUsuarioIniciales() async {
 
   // Límites vigentes que definió el administrador (desde cualquier dispositivo).
   await adminStore.cargarParametros();
+
+  try {
+    await subirPendientes(usuario.id, _subirAnotacion);
+  } catch (e, st) {
+    debugPrint('No se pudieron subir las anotaciones: $e');
+    debugPrintStack(stackTrace: st);
+  }
 
   try {
     final filasClientes = await db.from('clientes')
@@ -1156,10 +1199,19 @@ Future<void> _cargarDatosUsuarioIniciales() async {
     store.pagos..clear()..addAll(pagos);
     store.avisos..clear()..addAll(avisos);
     store.recordatorios..clear()..addAll(recordatorios);
+    store.copiaLocal = false;
+    store.anotacionesPorSubir = await contarPendientes(usuario.id);
+    await guardarCopia(usuario.id);
     store.notificarCambios();
   } catch (e, st) {
     debugPrint('Error al cargar datos de Supabase para el usuario: $e');
     debugPrintStack(stackTrace: st);
+    if (esFalloDeRed(e) || store.prestamos.isEmpty) {
+      final ok = await restaurarCopia(usuario.id);
+      store.copiaLocal = ok;
+      store.anotacionesPorSubir = await contarPendientes(usuario.id);
+      if (ok) store.notificarCambios();
+    }
   }
 }
 
@@ -1174,12 +1226,26 @@ class ShellPage extends StatefulWidget {
   State<ShellPage> createState() => _ShellPageState();
 }
 
-class _ShellPageState extends State<ShellPage> {
+class _ShellPageState extends State<ShellPage> with WidgetsBindingObserver {
   late int index = widget.inicial;
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _cargarDatosUsuarioIniciales();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _cargarDatosUsuarioIniciales();
+    }
   }
 
   @override
@@ -1257,8 +1323,14 @@ class HomePage extends StatelessWidget {
             ? partesNombre.first[0].toUpperCase()
             : (partesNombre[0][0] + partesNombre[1][0]).toUpperCase();
 
+    final idsDeHoy = store.paraAnotarHoy.map((e) => e.value.id ?? '${e.key.id}-${e.value.numero}').toSet();
     final proximas = adminStore.parametros.recordatoriosAutomaticos
-        ? store.proximasCuotas.where((e) => _dentroDelAviso(e.value)).take(3).toList()
+        ? store.proximasCuotas
+            .where((e) =>
+                _dentroDelAviso(e.value) &&
+                !idsDeHoy.contains(e.value.id ?? '${e.key.id}-${e.value.numero}'))
+            .take(3)
+            .toList()
         : const <MapEntry<Prestamo, Cuota>>[];
 
     return SafeArea(
@@ -1344,6 +1416,80 @@ class HomePage extends StatelessWidget {
             style: const TextStyle(color: CrediColors.muted, fontSize: 12),
           ),
           const SizedBox(height: 18),
+          if (store.copiaLocal || store.anotacionesPorSubir > 0)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Tarjeta(
+                child: Text(
+                  store.copiaLocal
+                      ? 'Sin señal: ves la lista guardada en este teléfono. Lo que anotes se sube al volver.'
+                          '${store.anotacionesPorSubir > 0 ? ' Hay ${store.anotacionesPorSubir} por subir.' : ''}'
+                      : 'Hay ${store.anotacionesPorSubir} anotaciones por subir.',
+                  style: const TextStyle(height: 1.35),
+                ),
+              ),
+            ),
+          const Text(
+            'Para anotar hoy',
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+          ),
+          const SizedBox(height: 8),
+          if (store.paraAnotarHoy.isEmpty)
+            const Tarjeta(
+              child: Text(
+                'Hoy no hay cuotas por anotar.',
+                style: TextStyle(color: CrediColors.muted, height: 1.35),
+              ),
+            ),
+          ...store.paraAnotarHoy.map((e) {
+            final cliente = store.clienteDe(e.key.clienteId);
+            final vencida = e.value.estado == EstadoCuota.vencida;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Tarjeta(
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => RegistrarPagoPage(prestamo: e.key, cuota: e.value),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    AvatarIni(texto: cliente.iniciales),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            cliente.nombre,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            '#${e.key.codigo} · cuota ${e.value.numero} · ${e.value.fecha}',
+                            style: const TextStyle(color: CrediColors.muted, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          soles(e.value.saldoPendiente),
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        ChipEstado(texto: vencida ? 'VENCIDA' : 'HOY'),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+          const SizedBox(height: 10),
           const Text(
             'Accesos rápidos',
             style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
@@ -2974,6 +3120,11 @@ class DetallePrestamoPage extends StatelessWidget {
             ),
             child: const Text('Registrar observación'),
           ),
+          if (prestamo.estado == EstadoPrestamo.activo ||
+              prestamo.estado == EstadoPrestamo.atrasado) ...[
+            const SizedBox(height: 8),
+            _TacharPrestamo(prestamo: prestamo),
+          ],
           if (prestamo.observaciones.isNotEmpty) ...[
             const SizedBox(height: 14),
             const Text(
@@ -3003,6 +3154,93 @@ class DetallePrestamoPage extends StatelessWidget {
           Text(b, style: const TextStyle(fontWeight: FontWeight.w700)),
         ],
       ),
+    );
+  }
+}
+
+class _TacharPrestamo extends StatefulWidget {
+  const _TacharPrestamo({required this.prestamo});
+
+  final Prestamo prestamo;
+
+  @override
+  State<_TacharPrestamo> createState() => _TacharPrestamoState();
+}
+
+class _TacharPrestamoState extends State<_TacharPrestamo> {
+  bool _ocupado = false;
+
+  Future<void> _tachar() async {
+    final prestamo = widget.prestamo;
+    final cliente = store.clienteDe(prestamo.clienteId);
+    final ok = await confirmarOperacion(
+      context,
+      titulo: 'Tachar préstamo',
+      mensaje: 'Se tacha el préstamo de ${cliente.nombre} por ${soles(prestamo.monto)}. '
+          'No tiene cobros anotados y pasará a Cancelados.',
+      boton: 'Tachar',
+    );
+    if (!ok || !mounted) return;
+    final usuario = Supabase.instance.client.auth.currentUser;
+    if (usuario == null) {
+      aviso(context, 'Inicia sesión para tachar el préstamo');
+      return;
+    }
+    setState(() => _ocupado = true);
+    try {
+      await subirPendientes(usuario.id, _subirAnotacion);
+      await Supabase.instance.client
+          .from('prestamos')
+          .update({'estado_prestamo': 'cancelado'})
+          .eq('id', prestamo.id)
+          .eq('usuario_id', usuario.id);
+      try {
+        await Supabase.instance.client
+            .from('recordatorios')
+            .delete()
+            .eq('prestamo_id', prestamo.id)
+            .eq('usuario_id', usuario.id);
+      } catch (e) {
+        if (esFalloDeRed(e)) rethrow;
+      }
+      tacharEnCuaderno(prestamo);
+      await guardarCopia(usuario.id);
+      if (!mounted) return;
+      aviso(context, 'Préstamo tachado');
+      Navigator.pop(context);
+    } catch (e) {
+      if (esFalloDeRed(e)) {
+        await encolar(
+          usuario.id,
+          AnotacionPendiente(tipo: 'tachado', datos: {'prestamoId': prestamo.id}),
+        );
+        tacharEnCuaderno(prestamo);
+        await guardarCopia(usuario.id);
+        store.anotacionesPorSubir = await contarPendientes(usuario.id);
+        store.copiaLocal = true;
+        store.notificarCambios();
+        if (!mounted) return;
+        aviso(context, 'Quedó tachado en el cuaderno. Se sube cuando haya señal.');
+        Navigator.pop(context);
+        return;
+      }
+      if (mounted) aviso(context, 'No se pudo tachar el préstamo.');
+    } finally {
+      if (mounted) setState(() => _ocupado = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!sePuedeTachar(widget.prestamo)) {
+      return const Text(
+        'Este préstamo ya tiene cobros anotados, por eso no se tacha.',
+        style: TextStyle(color: CrediColors.muted, height: 1.35),
+      );
+    }
+    return OutlinedButton(
+      onPressed: _ocupado ? null : _tachar,
+      child: Text(_ocupado ? 'Tachando...' : 'Tachar préstamo'),
     );
   }
 }
@@ -3168,10 +3406,7 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
   @override
   void initState() {
     super.initState();
-    final pend = widget.prestamo.cuotas
-        .where((x) => x.saldoPendiente > 0)
-        .toList();
-    seleccion = widget.cuota ?? (pend.isEmpty ? null : pend.first);
+    seleccion = cuotaEnTurno(widget.prestamo);
     monto.text = seleccion?.saldoPendiente.toStringAsFixed(2) ?? '';
     monto.addListener(() {
       if (mounted) setState(() {});
@@ -3190,9 +3425,10 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
   Widget build(BuildContext context) {
     final p = widget.prestamo;
     final c = store.clienteDe(p.clienteId);
-    final pendientes = p.cuotas
-        .where((x) => x.saldoPendiente > 0)
-        .toList();
+    final pendientes = p.cuotas.where((x) => x.saldoPendiente > 0).toList()
+      ..sort((a, b) => a.numero.compareTo(b.numero));
+    final turno = cuotaEnTurno(p);
+    final numeroTurno = (turno?.numero ?? 0).toString().padLeft(2, '0');
 
     return Scaffold(
       appBar: barra('Registrar pago'),
@@ -3259,24 +3495,43 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
             'Cuotas pendientes',
             style: TextStyle(fontWeight: FontWeight.w800),
           ),
+          const SizedBox(height: 4),
+          Text(
+            turno == null
+                ? 'No hay cuotas pendientes.'
+                : 'Se anota en orden. Ahora toca la cuota $numeroTurno.',
+            style: const TextStyle(color: CrediColors.muted, fontSize: 13, height: 1.35),
+          ),
           const SizedBox(height: 8),
           if (pendientes.isEmpty) const Text('No hay cuotas pendientes.'),
           ...pendientes.map((cuota) {
-            final sel = seleccion == cuota;
+            final enTurno = turno != null && cuota.numero == turno.numero;
+            final sel = enTurno && seleccion == cuota;
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Tarjeta(
                 color: sel
                     ? CrediColors.rosaSuave
-                    : cuota.estado == EstadoCuota.vencida
-                        ? const Color(0xFFFEE4E2)
-                        : Colors.white,
+                    : !enTurno
+                        ? const Color(0xFFF4F4F5)
+                        : cuota.estado == EstadoCuota.vencida
+                            ? const Color(0xFFFEE4E2)
+                            : Colors.white,
                 onTap: _guardando
                     ? null
-                    : () => setState(() {
+                    : () {
+                        if (!enTurno) {
+                          aviso(
+                            context,
+                            'Primero anota la cuota $numeroTurno. Van en orden.',
+                          );
+                          return;
+                        }
+                        setState(() {
                           seleccion = cuota;
                           monto.text = cuota.saldoPendiente.toStringAsFixed(2);
-                        }),
+                        });
+                      },
                 child: Row(
                   children: [
                     Expanded(
@@ -3288,13 +3543,15 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
                             style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
                           Text(
-                            cuota.estado == EstadoCuota.pagada
-                                ? 'PAGADA'
-                                : cuota.montoPagado > 0
-                                    ? 'ABONO PARCIAL'
-                                    : cuota.estado == EstadoCuota.vencida
-                                        ? 'VENCIDA'
-                                        : 'PENDIENTE',
+                            !enTurno
+                                ? 'DESPUÉS DE LA $numeroTurno'
+                                : cuota.estado == EstadoCuota.pagada
+                                    ? 'PAGADA'
+                                    : cuota.montoPagado > 0
+                                        ? 'ABONO PARCIAL'
+                                        : cuota.estado == EstadoCuota.vencida
+                                            ? 'VENCIDA'
+                                            : 'PENDIENTE',
                             style: const TextStyle(
                               fontSize: 12,
                               color: CrediColors.muted,
@@ -3362,6 +3619,11 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
                 aviso(context, 'No se encontró el identificador de la cuota. Actualiza los datos e inténtalo de nuevo.');
                 return;
               }
+              final turnoActual = cuotaEnTurno(p);
+              if (turnoActual == null || turnoActual.numero != cuota.numero) {
+                aviso(context, 'Primero anota la cuota ${turnoActual?.numero ?? 1}. Van en orden.');
+                return;
+              }
               if (m > cuota.saldoPendiente + 0.001) {
                 aviso(context, 'El monto supera el saldo pendiente (${soles(cuota.saldoPendiente)})');
                 return;
@@ -3385,6 +3647,10 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
               if (!confirmar || !mounted) return;
               setState(() => _guardando = true);
               try {
+                final usuario = Supabase.instance.client.auth.currentUser;
+                if (usuario != null) {
+                  await subirPendientes(usuario.id, _subirAnotacion);
+                }
                 final saldoReal = await _saldoRegistrado(cuota.id!);
                 if (!context.mounted) return;
                 if (saldoReal == null) {
@@ -3420,6 +3686,33 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
                 aviso(context, 'La sesión expiró. Vuelve a iniciar sesión e inténtalo de nuevo.');
               } catch (e) {
                 if (!context.mounted) return;
+                final usuario = Supabase.instance.client.auth.currentUser;
+                if (esFalloDeRed(e) && usuario != null) {
+                  await encolar(
+                    usuario.id,
+                    AnotacionPendiente(
+                      tipo: 'cobro',
+                      datos: {
+                        'cuotaId': cuota.id,
+                        'monto': montoPago,
+                        'fecha': fechaSql,
+                      },
+                    ),
+                  );
+                  anotarCobroEnCuaderno(
+                    prestamo: p,
+                    cuota: cuota,
+                    monto: montoPago,
+                    fechaTexto: fecha.text,
+                  );
+                  await guardarCopia(usuario.id);
+                  store.anotacionesPorSubir = await contarPendientes(usuario.id);
+                  store.notificarCambios();
+                  if (!context.mounted) return;
+                  aviso(context, 'Quedó anotado en el cuaderno. Se sube cuando haya señal.');
+                  Navigator.pop(context, true);
+                  return;
+                }
                 aviso(context, _mensajeErrorPago(e));
               } finally {
                 if (mounted) setState(() => _guardando = false);
