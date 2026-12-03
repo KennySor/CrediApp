@@ -65,7 +65,7 @@ class PrestamoService {
 
   bool montoValido(double? monto) => monto != null && monto > 0;
   bool tasaValida(double? tasa) => tasa != null && tasa >= 0 && tasa <= 100;
-  bool frecuenciaValida(String? f) => f != null && ['Semanal', 'Quincenal', 'Mensual'].contains(f);
+  bool frecuenciaValida(String? f) => f != null && ['Diaria', 'Semanal', 'Quincenal', 'Mensual'].contains(f);
 
   bool fechaValida(String fecha, {required DateTime hoy}) {
     final m = RegExp(r'^(\d{1,2})/(\d{1,2})/(\d{4})$').firstMatch(fecha.trim());

@@ -65,7 +65,7 @@ class _PuertaSesionState extends State<PuertaSesion> {
       future: _acceso,
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) {
-          return const Scaffold(
+          return Scaffold(
             body: Center(
               child: CircularProgressIndicator(color: CrediColors.vino),
             ),
@@ -118,11 +118,11 @@ class _CuentaSuspendidaPageState extends State<CuentaSuspendidaPage> {
           child: Column(
             children: [
               const Spacer(),
-              const CircleAvatar(
+              CircleAvatar(
                 radius: 40,
-                backgroundColor: Color(0xFFFEF0C7),
+                backgroundColor: CrediColors.ambarSuave,
                 child: Icon(Icons.pause_circle_outline,
-                    color: Color(0xFFB54708), size: 44),
+                    color: CrediColors.ambar, size: 44),
               ),
               const SizedBox(height: 18),
               const Text(
@@ -131,7 +131,7 @@ class _CuentaSuspendidaPageState extends State<CuentaSuspendidaPage> {
                 style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 10),
-              const Text(
+              Text(
                 'Por ahora no puedes usar CrediAPP. Tus clientes y préstamos se conservan. Comunícate con el administrador para reactivar tu cuenta.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: CrediColors.muted, height: 1.4),

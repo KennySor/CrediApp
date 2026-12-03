@@ -18,7 +18,7 @@ class SeguridadPage extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(titulo, style: const TextStyle(fontWeight: FontWeight.w700)),
-            Text(sub, style: const TextStyle(color: CrediColors.muted, fontSize: 12)),
+            Text(sub, style: TextStyle(color: CrediColors.muted, fontSize: 12)),
           ])),
           const Icon(Icons.chevron_right),
         ]),

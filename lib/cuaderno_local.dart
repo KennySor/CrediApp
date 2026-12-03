@@ -157,6 +157,13 @@ void tacharEnCuaderno(Prestamo prestamo) {
 const _copia = 'crediapp_cuaderno_';
 const _cola = 'crediapp_cola_';
 
+Future<void> borrarCopiaLocal(String usuarioId) async {
+  if (usuarioId.isEmpty) return;
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.remove('$_copia$usuarioId');
+  await prefs.remove('$_cola$usuarioId');
+}
+
 Future<void> _guardarPendientes(String usuarioId, List<AnotacionPendiente> lista) async {
   final prefs = await SharedPreferences.getInstance();
   await prefs.setString(

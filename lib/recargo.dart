@@ -1,0 +1,78 @@
+import 'data.dart';
+
+/// S/ 10 por cada semana de atraso. El primer día ya cuenta como una semana.
+const double recargoPorSemana = 10;
+
+int semanasDeAtraso(DateTime vence, DateTime pago) {
+  if (!pago.isAfter(vence)) return 0;
+  final dias = DateTime(pago.year, pago.month, pago.day)
+      .difference(DateTime(vence.year, vence.month, vence.day))
+      .inDays;
+  if (dias <= 0) return 1;
+  final semanas = dias ~/ 7;
+  if (semanas == 0) return 1;
+  return semanas;
+}
+
+double recargoSugerido(DateTime vence, DateTime pago) =>
+    semanasDeAtraso(vence, pago) * recargoPorSemana;
+
+/// La fecha del cobro no trae hora. El mismo día se compara con ahora;
+/// un día posterior se toma al final de esa fecha.
+DateTime momentoDelCobro({
+  required DateTime vence,
+  required DateTime diaPago,
+  required DateTime ahora,
+}) {
+  final dia = DateTime(diaPago.year, diaPago.month, diaPago.day);
+  final diaVence = DateTime(vence.year, vence.month, vence.day);
+  final hoy = DateTime(ahora.year, ahora.month, ahora.day);
+  if (dia.isAtSameMomentAs(hoy)) return ahora;
+  if (dia.isAfter(diaVence)) return DateTime(dia.year, dia.month, dia.day, 23, 59);
+  return vence;
+}
+
+bool clienteConCuotaVencida(
+  Iterable<Prestamo> prestamos,
+  String clienteId,
+  DateTime ahora,
+) {
+  for (final prestamo in prestamos) {
+    if (prestamo.clienteId != clienteId) continue;
+    if (prestamo.estado == EstadoPrestamo.cancelado ||
+        prestamo.estado == EstadoPrestamo.finalizado) {
+      continue;
+    }
+    for (final cuota in prestamo.cuotas) {
+      if (cuota.saldoPendiente <= 0.001) continue;
+      if (cuota.estado == EstadoCuota.vencida) return true;
+      final fecha = parseFecha(cuota.fecha);
+      if (fecha != null && fecha.isBefore(ahora)) return true;
+    }
+  }
+  return false;
+}
+
+/// Un cliente puede tener a lo sumo dos préstamos vigentes a la vez.
+const int maximoPrestamosPorCliente = 2;
+
+bool prestamoVigente(Prestamo p) =>
+    p.estado == EstadoPrestamo.activo || p.estado == EstadoPrestamo.atrasado;
+
+/// Préstamos vigentes del cliente, del primero que se le dio al último.
+/// La lista de la app viene del más nuevo al más viejo, por eso se invierte.
+List<Prestamo> prestamosVigentesDe(Iterable<Prestamo> prestamos, String clienteId) =>
+    prestamos.where((p) => p.clienteId == clienteId && prestamoVigente(p)).toList().reversed.toList();
+
+/// 1 para el primero, 2 para el segundo. 0 si ya no está vigente.
+int ordenDelPrestamo(Iterable<Prestamo> prestamos, Prestamo prestamo) {
+  final i = prestamosVigentesDe(prestamos, prestamo.clienteId).indexOf(prestamo);
+  return i < 0 ? 0 : i + 1;
+}
+
+/// Mensaje si ya no se le puede dar otro préstamo; null si puede.
+String? errorLimitePrestamos(Iterable<Prestamo> prestamos, String clienteId) {
+  final vigentes = prestamosVigentesDe(prestamos, clienteId).length;
+  if (vigentes < maximoPrestamosPorCliente) return null;
+  return 'Este cliente ya tiene $vigentes préstamos vigentes (el máximo es $maximoPrestamosPorCliente). Podrás darle otro cuando termine de pagar uno.';
+}

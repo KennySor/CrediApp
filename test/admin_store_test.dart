@@ -57,6 +57,95 @@ class FakeAdminApi implements AdminApi {
       ];
 
   @override
+  Future<List<ClienteAdmin>> clientes({String? prestamistaId}) async => [
+        ClienteAdmin.fromJson({
+          'id': 'c1',
+          'prestamista_id': 'a1',
+          'prestamista': 'Rosa Delgado',
+          'nombre': 'Ana Torres',
+          'documento': '12345678',
+          'telefono': '987654321',
+          'direccion': 'Av. Lima 123',
+          'prestamos': 2,
+          'prestamos_activos': 1,
+          'saldo': 300,
+          'cuotas_vencidas': 1,
+        }),
+      ].where((c) => prestamistaId == null || c.prestamistaId == prestamistaId).toList();
+
+  @override
+  Future<HistorialClienteAdmin> historialCliente(String clienteId) async =>
+      HistorialClienteAdmin.fromJson({
+        'prestamos': [
+          {
+            'id': 'p2',
+            'codigo': 'BB22',
+            'cliente': 'Ana Torres',
+            'frecuencia': 'diaria',
+            'fecha': '02/12/2026 10:00',
+            'estado': 'activo',
+            'cuotas': 5,
+            'pagadas': 0,
+            'saldo': 200,
+            'orden': 2,
+            'observaciones': [
+              {'texto': 'Pidió otro por una emergencia', 'fecha': '02/12/2026 10:05'},
+            ],
+          },
+          {
+            'id': 'p1',
+            'codigo': 'AA11',
+            'cliente': 'Ana Torres',
+            'frecuencia': 'semanal',
+            'fecha': '01/12/2026 09:00',
+            'estado': 'atrasado',
+            'cuotas': 4,
+            'pagadas': 1,
+            'saldo': 300,
+            'orden': 1,
+          },
+          {
+            'id': 'p0',
+            'codigo': 'ZZ00',
+            'cliente': 'Ana Torres',
+            'frecuencia': 'mensual',
+            'fecha': '01/10/2026 09:00',
+            'estado': 'cancelado',
+            'cuotas': 2,
+            'pagadas': 2,
+            'saldo': 0,
+            'orden': 0,
+          },
+        ],
+        'pagos': [
+          {'fecha': '05/12/2026 10:00', 'monto': 75.5, 'codigo': 'AA11', 'cuota': 1, 'tipo': 'pago'},
+        ],
+      });
+
+  @override
+  Future<CronogramaAdmin> cronogramaPrestamo(String prestamoId) async =>
+      CronogramaAdmin.fromJson({
+        'tiene_documento': true,
+        'tiene_comprobante': false,
+        'letras': [
+          {
+            'numero': 1,
+            'fecha': '08/11/2026 10:00',
+            'estado': 'pagada',
+            'monto': 300,
+            'saldo': 0,
+          },
+          {
+            'numero': 2,
+            'fecha': '15/11/2026 10:00',
+            'estado': 'vencida',
+            'monto': 300,
+            'saldo': 300,
+          },
+        ],
+      });
+
+  @override
   Future<void> cambiarEstado(String id, EstadoPrestamista estado) async {
     if (falla != null) throw falla!;
     cambios[id] = estado;
@@ -180,6 +269,43 @@ void main() {
       expect(lista.single.frecuenciaTexto, 'Semanal');
     });
 
+    test('Ve los clientes de un prestamista y de todos', () async {
+      final s = AdminStore(api: FakeAdminApi());
+      await s.cargar();
+      final deRosa = await s.clientesDe(s.prestamistas.first);
+      expect(deRosa.single.nombre, 'Ana Torres');
+      expect(deRosa.single.cuotasVencidas, 1);
+      expect(deRosa.single.iniciales, 'AT');
+      final deCarlos = await s.clientesDe(s.prestamistas.last);
+      expect(deCarlos, isEmpty);
+      await s.cargarClientes();
+      expect(s.clientes.length, 1);
+      expect(s.clientes.first.textoBusqueda, contains('rosa delgado'));
+    });
+
+    test('Un cliente con 2 préstamos activos se marca como segundo préstamo', () {
+      ClienteAdmin con(int activos) => ClienteAdmin.fromJson({
+            'id': 'x',
+            'nombre': 'Ana',
+            'prestamos_activos': activos,
+          });
+      expect(con(1).enSegundoPrestamo, isFalse);
+      expect(con(2).enSegundoPrestamo, isTrue);
+    });
+
+    test('El historial del cliente marca el segundo préstamo vigente', () async {
+      final s = AdminStore(api: FakeAdminApi());
+      await s.cargar();
+      await s.cargarClientes();
+      final h = await s.historialDe(s.clientes.first);
+      expect(h.vigentes, 2);
+      expect(h.prestamos.where((p) => p.esSegundo).single.codigo, 'BB22');
+      expect(h.prestamos.first.observaciones.single.texto, contains('emergencia'));
+      expect(h.prestamos.last.orden, 0);
+      expect(h.pagos.single.monto, 75.5);
+      expect(h.pagos.single.codigo, 'AA11');
+    });
+
     test('Convierte números que llegan como texto', () {
       final p = Prestamista.fromJson({
         'id': 'z',
@@ -265,6 +391,34 @@ void main() {
       await s.cambiarEstado(s.prestamistas.first, EstadoPrestamista.suspendido);
       expect(api.cambios['a1'], EstadoPrestamista.suspendido);
       expect(s.errorActividad, contains('Falta ejecutar el script SQL'));
+    });
+
+    test('El cronograma dice si hay documento y separa la letra vencida', () {
+      final c = CronogramaAdmin.fromJson({
+        'tiene_documento': true,
+        'tiene_comprobante': false,
+        'letras': [
+          {
+            'numero': 1,
+            'fecha': '09/12/2026 17:40',
+            'estado': 'pagada',
+            'monto': 300,
+            'saldo': 0,
+          },
+          {
+            'numero': 2,
+            'fecha': '16/12/2026 17:40',
+            'estado': 'vencida',
+            'monto': 300,
+            'saldo': 300,
+          },
+        ],
+      });
+      expect(c.tieneDocumento, isTrue);
+      expect(c.tieneComprobante, isFalse);
+      expect(c.letras.first.pagada, isTrue);
+      expect(c.letras.last.vencida, isTrue);
+      expect(c.letras.last.fecha, '16/12/2026 17:40');
     });
   });
 }

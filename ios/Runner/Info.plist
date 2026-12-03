@@ -45,5 +45,11 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>CrediAPP usa la cámara para guardar el DNI o el carné de extranjería del cliente.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>CrediAPP usa tus fotos para guardar el DNI, el carné o la captura de Yape.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>CrediAPP guarda en tu teléfono la foto del documento o de Yape cuando la descargas.</string>
 </dict>
 </plist>

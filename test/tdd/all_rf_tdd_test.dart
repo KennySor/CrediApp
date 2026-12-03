@@ -346,7 +346,8 @@ void main() {
 
     test('RF017 frecuencia', () {
       expect(svc.validarFrecuencia('Semanal').ok, isTrue);
-      expect(svc.validarFrecuencia('Diaria').codigo, 'FRECUENCIA_INVALIDA');
+      expect(svc.validarFrecuencia('Diaria').ok, isTrue);
+      expect(svc.validarFrecuencia('Anual').codigo, 'FRECUENCIA_INVALIDA');
     });
 
     test('RF018/RF019/RF020 cronograma y cálculo', () async {

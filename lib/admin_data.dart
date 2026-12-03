@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'avisos_telefono.dart';
 import 'data.dart';
 import 'supabase_auth_service.dart';
 
@@ -122,9 +123,14 @@ class PrestamoAdmin {
     required this.cuotas,
     required this.pagadas,
     required this.saldo,
+    this.proximo = '',
+    this.id = '',
+    this.orden = 0,
+    this.observaciones = const [],
   });
 
   factory PrestamoAdmin.fromJson(Map<String, dynamic> j) => PrestamoAdmin(
+        id: _texto(j['id']),
         codigo: _texto(j['codigo'], '----'),
         cliente: _texto(j['cliente'], 'Cliente'),
         frecuencia: _texto(j['frecuencia']),
@@ -133,12 +139,32 @@ class PrestamoAdmin {
         cuotas: _entero(j['cuotas']),
         pagadas: _entero(j['pagadas']),
         saldo: _decimal(j['saldo']),
+        proximo: _texto(j['proximo_vencimiento']),
+        orden: _entero(j['orden']),
+        observaciones: (j['observaciones'] is List ? j['observaciones'] as List : const [])
+            .whereType<Map>()
+            .map((o) => ObservacionAdmin(
+                  texto: _texto(o['texto']),
+                  fecha: _texto(o['fecha']),
+                ))
+            .where((o) => o.texto.isNotEmpty)
+            .toList(),
       );
 
+  /// 1 = primer préstamo vigente del cliente, 2 = segundo, 0 = ya terminó.
+  final int orden;
+
+  /// Notas que escribió el prestamista sobre este préstamo.
+  final List<ObservacionAdmin> observaciones;
+
+  bool get esSegundo => orden == 2;
+
+  final String id;
   final String codigo;
   final String cliente;
   final String frecuencia;
   final String fecha;
+  final String proximo;
   final String estado;
   final int cuotas;
   final int pagadas;
@@ -147,6 +173,174 @@ class PrestamoAdmin {
   String get frecuenciaTexto => frecuencia.isEmpty
       ? ''
       : frecuencia[0].toUpperCase() + frecuencia.substring(1).toLowerCase();
+}
+
+class ObservacionAdmin {
+  const ObservacionAdmin({required this.texto, this.fecha = ''});
+
+  final String texto;
+  final String fecha;
+}
+
+/// Un pago que el prestamista anotó a este cliente.
+class PagoAdmin {
+  PagoAdmin({
+    required this.fecha,
+    required this.monto,
+    required this.codigo,
+    required this.cuota,
+    this.tipo = '',
+    this.observacion = '',
+  });
+
+  factory PagoAdmin.fromJson(Map<String, dynamic> j) => PagoAdmin(
+        fecha: _texto(j['fecha']),
+        monto: _decimal(j['monto']),
+        codigo: _texto(j['codigo'], '----'),
+        cuota: _entero(j['cuota']),
+        tipo: _texto(j['tipo']),
+        observacion: _texto(j['observacion']),
+      );
+
+  final String fecha;
+  final double monto;
+  final String codigo;
+  final int cuota;
+  final String tipo;
+  final String observacion;
+}
+
+/// Todo lo que el administrador ve de un cliente: préstamos y pagos.
+class HistorialClienteAdmin {
+  HistorialClienteAdmin({this.prestamos = const [], this.pagos = const []});
+
+  factory HistorialClienteAdmin.fromJson(Map<String, dynamic> j) {
+    List<Map<String, dynamic>> filas(dynamic v) => (v is List ? v : const [])
+        .whereType<Map>()
+        .map((f) => Map<String, dynamic>.from(f))
+        .toList();
+    return HistorialClienteAdmin(
+      prestamos: filas(j['prestamos']).map(PrestamoAdmin.fromJson).toList(),
+      pagos: filas(j['pagos']).map(PagoAdmin.fromJson).toList(),
+    );
+  }
+
+  final List<PrestamoAdmin> prestamos;
+  final List<PagoAdmin> pagos;
+
+  /// Cuántos préstamos tiene vigentes (activos o atrasados).
+  int get vigentes => prestamos.where((p) => p.orden > 0).length;
+}
+
+/// Fila de `clientes_admin()`: un cliente y a qué prestamista pertenece.
+class ClienteAdmin {
+  ClienteAdmin({
+    required this.id,
+    required this.prestamistaId,
+    required this.prestamista,
+    required this.nombre,
+    this.documento = '',
+    this.telefono = '',
+    this.direccion = '',
+    this.prestamos = 0,
+    this.prestamosActivos = 0,
+    this.saldo = 0,
+    this.cuotasVencidas = 0,
+  });
+
+  factory ClienteAdmin.fromJson(Map<String, dynamic> j) => ClienteAdmin(
+        id: _texto(j['id']),
+        prestamistaId: _texto(j['prestamista_id']),
+        prestamista: _texto(j['prestamista'], 'Prestamista'),
+        nombre: _texto(j['nombre'], 'Cliente'),
+        documento: _texto(j['documento']),
+        telefono: _texto(j['telefono']),
+        direccion: _texto(j['direccion']),
+        prestamos: _entero(j['prestamos']),
+        prestamosActivos: _entero(j['prestamos_activos']),
+        saldo: _decimal(j['saldo']),
+        cuotasVencidas: _entero(j['cuotas_vencidas']),
+      );
+
+  final String id;
+  final String prestamistaId;
+  final String prestamista;
+  final String nombre;
+  final String documento;
+  final String telefono;
+  final String direccion;
+  final int prestamos;
+  final int prestamosActivos;
+  final double saldo;
+  final int cuotasVencidas;
+
+  String get iniciales {
+    final partes =
+        nombre.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    if (partes.isEmpty) return '?';
+    if (partes.length == 1) return partes.first[0].toUpperCase();
+    return (partes[0][0] + partes[1][0]).toUpperCase();
+  }
+
+  /// Tiene dos préstamos vigentes: va por el segundo y es el máximo permitido.
+  bool get enSegundoPrestamo => prestamosActivos >= 2;
+
+  /// Texto para buscar: nombre, documento, teléfono y prestamista.
+  String get textoBusqueda =>
+      '$nombre $documento $telefono $prestamista'.toLowerCase();
+}
+
+/// Una letra del cronograma que ve el administrador. Sin fotos.
+class LetraAdmin {
+  LetraAdmin({
+    required this.numero,
+    required this.fecha,
+    required this.estado,
+    required this.monto,
+    required this.saldo,
+  });
+
+  factory LetraAdmin.fromJson(Map<String, dynamic> j) => LetraAdmin(
+        numero: _entero(j['numero']),
+        fecha: _texto(j['fecha']),
+        estado: _texto(j['estado'], 'pendiente').toLowerCase(),
+        monto: _decimal(j['monto']),
+        saldo: _decimal(j['saldo']),
+      );
+
+  final int numero;
+  final String fecha;
+  final String estado;
+  final double monto;
+  final double saldo;
+
+  bool get pagada => estado == 'pagada' || saldo <= 0.001;
+  bool get vencida => !pagada && estado == 'vencida';
+}
+
+/// Cronograma de un préstamo: letras y si el prestamista adjuntó fotos.
+class CronogramaAdmin {
+  CronogramaAdmin({
+    required this.tieneDocumento,
+    required this.tieneComprobante,
+    required this.letras,
+  });
+
+  factory CronogramaAdmin.fromJson(Map<String, dynamic> j) {
+    final lista = j['letras'];
+    return CronogramaAdmin(
+      tieneDocumento: j['tiene_documento'] == true,
+      tieneComprobante: j['tiene_comprobante'] == true,
+      letras: (lista is List ? lista : const [])
+          .whereType<Map>()
+          .map((f) => LetraAdmin.fromJson(Map<String, dynamic>.from(f)))
+          .toList(),
+    );
+  }
+
+  final bool tieneDocumento;
+  final bool tieneComprobante;
+  final List<LetraAdmin> letras;
 }
 
 enum TipoActividad { cuenta, seguridad }
@@ -232,6 +426,11 @@ class ParametrosSistema {
 abstract class AdminApi {
   Future<List<Prestamista>> listarPrestamistas();
   Future<List<PrestamoAdmin>> detallePrestamista(String id);
+  Future<CronogramaAdmin> cronogramaPrestamo(String prestamoId);
+
+  /// Clientes de un prestamista, o de todos si [prestamistaId] es null.
+  Future<List<ClienteAdmin>> clientes({String? prestamistaId});
+  Future<HistorialClienteAdmin> historialCliente(String clienteId);
   Future<void> cambiarEstado(String id, EstadoPrestamista estado);
   Future<void> enviarRecuperacion(String correo);
 
@@ -265,6 +464,40 @@ class SupabaseAdminApi implements AdminApi {
     return lista
         .map((f) => PrestamoAdmin.fromJson(Map<String, dynamic>.from(f as Map)))
         .toList();
+  }
+
+  @override
+  Future<CronogramaAdmin> cronogramaPrestamo(String prestamoId) async {
+    final r = _json(await _db.rpc('cronograma_admin', params: {
+      'p_prestamo_id': prestamoId,
+    }));
+    if (r is Map) return CronogramaAdmin.fromJson(Map<String, dynamic>.from(r));
+    return CronogramaAdmin(
+      tieneDocumento: false,
+      tieneComprobante: false,
+      letras: const [],
+    );
+  }
+
+  @override
+  Future<List<ClienteAdmin>> clientes({String? prestamistaId}) async {
+    final r = _json(await _db.rpc('clientes_admin', params: {
+      'p_prestamista': prestamistaId,
+    }));
+    return (r as List? ?? const [])
+        .map((f) => ClienteAdmin.fromJson(Map<String, dynamic>.from(f as Map)))
+        .toList();
+  }
+
+  @override
+  Future<HistorialClienteAdmin> historialCliente(String clienteId) async {
+    final r = _json(await _db.rpc('historial_cliente_admin', params: {
+      'p_cliente_id': clienteId,
+    }));
+    if (r is Map) {
+      return HistorialClienteAdmin.fromJson(Map<String, dynamic>.from(r));
+    }
+    return HistorialClienteAdmin();
   }
 
   @override
@@ -391,6 +624,7 @@ class AdminStore extends ChangeNotifier {
         ..clear()
         ..addAll(lista);
       cargado = true;
+      await programarAvisosAdmin(hayVencidas: cuotasVencidas > 0);
     } catch (e, st) {
       debugPrint('Error al cargar prestamistas: $e');
       debugPrintStack(stackTrace: st);
@@ -436,6 +670,39 @@ class AdminStore extends ChangeNotifier {
   Future<List<PrestamoAdmin>> detalle(Prestamista p) =>
       api.detallePrestamista(p.id);
 
+  Future<CronogramaAdmin> cronograma(String prestamoId) =>
+      api.cronogramaPrestamo(prestamoId);
+
+  Future<List<ClienteAdmin>> clientesDe(Prestamista p) =>
+      api.clientes(prestamistaId: p.id);
+
+  Future<HistorialClienteAdmin> historialDe(ClienteAdmin c) =>
+      api.historialCliente(c.id);
+
+  /// Todos los clientes de todos los prestamistas (pestaña Clientes).
+  final clientes = <ClienteAdmin>[];
+  bool cargandoClientes = false;
+  String? errorClientes;
+
+  Future<void> cargarClientes() async {
+    if (cargandoClientes) return;
+    cargandoClientes = true;
+    errorClientes = null;
+    notifyListeners();
+    try {
+      final lista = await api.clientes();
+      clientes
+        ..clear()
+        ..addAll(lista);
+    } catch (e) {
+      debugPrint('Error al cargar clientes: $e');
+      errorClientes = mensajeErrorAdmin(e);
+    } finally {
+      cargandoClientes = false;
+      notifyListeners();
+    }
+  }
+
   /// Suspende o reactiva. Lanza el error para que la pantalla lo muestre.
   Future<void> cambiarEstado(Prestamista p, EstadoPrestamista nuevo) async {
     if (p.estado == nuevo) return;
@@ -467,6 +734,7 @@ class AdminStore extends ChangeNotifier {
   /// Cierra la sesión del panel. El historial y los límites quedan en Supabase.
   void reiniciar() {
     prestamistas.clear();
+    clientes.clear();
     cargado = false;
     cargando = false;
     error = null;

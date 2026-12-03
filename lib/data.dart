@@ -68,7 +68,7 @@ class Cuota {
  final String? id;
 final int numero;
 final String fecha;
-final double monto;
+double monto;
 double montoPagado;
 EstadoCuota estado;
 
@@ -112,6 +112,42 @@ Cuota? cuotaEnTurno(Prestamo prestamo) {
     ..sort((a, b) => a.numero.compareTo(b.numero));
   if (pendientes.isEmpty) return null;
   return pendientes.first;
+}
+
+/// Un aviso por préstamo: la cuota que sigue y si ya venció.
+class VencimientoPrestamo {
+  const VencimientoPrestamo({
+    required this.prestamo,
+    required this.cuota,
+    required this.vencido,
+  });
+
+  final Prestamo prestamo;
+  final Cuota cuota;
+  final bool vencido;
+}
+
+List<VencimientoPrestamo> vencimientosPorPrestamo(Iterable<Prestamo> prestamos) {
+  final ahora = DateTime.now();
+  final lista = <VencimientoPrestamo>[];
+  for (final prestamo in prestamos) {
+    if (prestamo.estado == EstadoPrestamo.cancelado ||
+        prestamo.estado == EstadoPrestamo.finalizado) {
+      continue;
+    }
+    final cuota = cuotaEnTurno(prestamo);
+    if (cuota == null) continue;
+    final fecha = parseFecha(cuota.fecha);
+    final vencido = cuota.estado == EstadoCuota.vencida ||
+        (fecha != null && fecha.isBefore(ahora));
+    lista.add(VencimientoPrestamo(prestamo: prestamo, cuota: cuota, vencido: vencido));
+  }
+  lista.sort((a, b) {
+    final fa = parseFecha(a.cuota.fecha) ?? DateTime(2100);
+    final fb = parseFecha(b.cuota.fecha) ?? DateTime(2100);
+    return fa.compareTo(fb);
+  });
+  return lista;
 }
 
 class Pago {
@@ -528,6 +564,11 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  void quitarCliente(String id) {
+    clientes.removeWhere((c) => c.id == id);
+    notifyListeners();
+  }
+
   void editarCliente(
     Cliente c, {
     required String telefono,
@@ -619,6 +660,16 @@ class AppStore extends ChangeNotifier {
 
   void agregarRecordatorio(Recordatorio r) {
     recordatorios.insert(0, r);
+    notifyListeners();
+  }
+
+  void reemplazarRecordatorio(Recordatorio viejo, Recordatorio nuevo) {
+    final i = recordatorios.indexOf(viejo);
+    if (i < 0) {
+      recordatorios.insert(0, nuevo);
+    } else {
+      recordatorios[i] = nuevo;
+    }
     notifyListeners();
   }
 
@@ -748,14 +799,28 @@ String hoyTexto() {
 }
 
 DateTime? parseFecha(String f) {
-  final m = RegExp(r'^(\d{1,2})[/-](\d{1,2})[/-](\d{4})').firstMatch(f.trim());
+  final m = RegExp(
+    r'^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:[ T](\d{1,2}):(\d{2}))?',
+  ).firstMatch(f.trim());
   if (m == null) return null;
   return DateTime(
     int.parse(m.group(3)!),
     int.parse(m.group(2)!),
     int.parse(m.group(1)!),
+    m.group(4) == null ? 0 : int.parse(m.group(4)!),
+    m.group(5) == null ? 0 : int.parse(m.group(5)!),
   );
 }
 
 String fechaTexto(DateTime d) =>
     '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+
+String fechaHoraTexto(DateTime d) =>
+    '${fechaTexto(d)} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+/// Hora de Lima, para que el vencimiento no se corra al guardarse.
+String fechaHoraSql(DateTime d) {
+  final local = DateTime(d.year, d.month, d.day, d.hour, d.minute);
+  final texto = local.toIso8601String().split('.').first;
+  return '$texto-05:00';
+}
