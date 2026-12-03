@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:crediapp/admin_data.dart';
+import 'package:crediapp/documentos_cliente.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -44,34 +47,39 @@ class FakeAdminApi implements AdminApi {
 
   @override
   Future<List<PrestamoAdmin>> detallePrestamista(String id) async => [
-        PrestamoAdmin.fromJson({
-          'codigo': 'AB12',
-          'cliente': 'Ana',
-          'frecuencia': 'semanal',
-          'fecha': '01/11/2026',
-          'estado': 'atrasado',
-          'cuotas': 4,
-          'pagadas': 1,
-          'saldo': 300,
-        }),
-      ];
+    PrestamoAdmin.fromJson({
+      'codigo': 'AB12',
+      'cliente': 'Ana',
+      'frecuencia': 'semanal',
+      'fecha': '01/11/2026',
+      'estado': 'atrasado',
+      'cuotas': 4,
+      'pagadas': 1,
+      'saldo': 300,
+    }),
+  ];
 
   @override
-  Future<List<ClienteAdmin>> clientes({String? prestamistaId}) async => [
-        ClienteAdmin.fromJson({
-          'id': 'c1',
-          'prestamista_id': 'a1',
-          'prestamista': 'Rosa Delgado',
-          'nombre': 'Ana Torres',
-          'documento': '12345678',
-          'telefono': '987654321',
-          'direccion': 'Av. Lima 123',
-          'prestamos': 2,
-          'prestamos_activos': 1,
-          'saldo': 300,
-          'cuotas_vencidas': 1,
-        }),
-      ].where((c) => prestamistaId == null || c.prestamistaId == prestamistaId).toList();
+  Future<List<ClienteAdmin>> clientes({String? prestamistaId}) async =>
+      [
+            ClienteAdmin.fromJson({
+              'id': 'c1',
+              'prestamista_id': 'a1',
+              'prestamista': 'Rosa Delgado',
+              'nombre': 'Ana Torres',
+              'documento': '12345678',
+              'telefono': '987654321',
+              'direccion': 'Av. Lima 123',
+              'prestamos': 2,
+              'prestamos_activos': 1,
+              'saldo': 300,
+              'cuotas_vencidas': 1,
+            }),
+          ]
+          .where(
+            (c) => prestamistaId == null || c.prestamistaId == prestamistaId,
+          )
+          .toList();
 
   @override
   Future<HistorialClienteAdmin> historialCliente(String clienteId) async =>
@@ -89,7 +97,10 @@ class FakeAdminApi implements AdminApi {
             'saldo': 200,
             'orden': 2,
             'observaciones': [
-              {'texto': 'Pidió otro por una emergencia', 'fecha': '02/12/2026 10:05'},
+              {
+                'texto': 'Pidió otro por una emergencia',
+                'fecha': '02/12/2026 10:05',
+              },
             ],
           },
           {
@@ -118,9 +129,30 @@ class FakeAdminApi implements AdminApi {
           },
         ],
         'pagos': [
-          {'fecha': '05/12/2026 10:00', 'monto': 75.5, 'codigo': 'AA11', 'cuota': 1, 'tipo': 'pago'},
+          {
+            'fecha': '05/12/2026 10:00',
+            'monto': 75.5,
+            'codigo': 'AA11',
+            'cuota': 1,
+            'tipo': 'pago',
+          },
         ],
       });
+
+  @override
+  Future<List<FotoPagoAdmin>> comprobantesPrestamo(String prestamoId) async =>
+      const [];
+
+  final verificaciones = <String, String>{};
+
+  @override
+  Future<List<DocumentoCliente>> documentosCliente(String clienteId) async =>
+      const [];
+
+  @override
+  Future<void> verificarCliente(String clienteId, String estado) async {
+    verificaciones[clienteId] = estado;
+  }
 
   @override
   Future<CronogramaAdmin> cronogramaPrestamo(String prestamoId) async =>
@@ -151,6 +183,34 @@ class FakeAdminApi implements AdminApi {
     cambios[id] = estado;
   }
 
+  final eliminados = <String>[];
+
+  @override
+  Future<void> eliminarPrestamista(String id) async {
+    if (falla != null) throw falla!;
+    eliminados.add(id);
+  }
+
+  final ediciones = <String, ({String nombre, String telefono})>{};
+
+  final clientesBorrados = <String>[];
+
+  @override
+  Future<void> eliminarCliente(String clienteId) async {
+    if (falla != null) throw falla!;
+    clientesBorrados.add(clienteId);
+  }
+
+  @override
+  Future<void> editarPrestamista(
+    String id,
+    String nombre,
+    String telefono,
+  ) async {
+    if (falla != null) throw falla!;
+    ediciones[id] = (nombre: nombre, telefono: telefono);
+  }
+
   @override
   Future<void> enviarRecuperacion(String correo) async =>
       correosRecuperacion.add(correo);
@@ -163,7 +223,10 @@ class FakeAdminApi implements AdminApi {
   @override
   Future<List<Actividad>> listarActividad({int limite = 100}) async {
     if (fallaHistorial != null) throw fallaHistorial!;
-    return actividadGuardada.reversed.take(limite).map(Actividad.fromJson).toList();
+    return actividadGuardada.reversed
+        .take(limite)
+        .map(Actividad.fromJson)
+        .toList();
   }
 
   @override
@@ -186,6 +249,7 @@ class FakeAdminApi implements AdminApi {
 }
 
 void main() {
+  _pruebasVerificacionDocumento();
   TestWidgetsFlutterBinding.ensureInitialized();
   SharedPreferences.setMockInitialValues({});
 
@@ -247,10 +311,85 @@ void main() {
 
     test('Sin permiso de admin -> mensaje claro', () {
       expect(
-        mensajeErrorAdmin(const PostgrestException(
-            message: 'No tienes permiso para ver los prestamistas')),
+        mensajeErrorAdmin(
+          const PostgrestException(
+            message: 'No tienes permiso para ver los prestamistas',
+          ),
+        ),
         contains('no tiene permisos de administrador'),
       );
+    });
+
+    test(
+      'El administrador cambia nombre y teléfono y queda en el historial',
+      () async {
+        final api = FakeAdminApi();
+        final s = AdminStore(api: api);
+        await s.cargar();
+        await s.cargarClientes();
+        final rosa = s.prestamistas.first;
+
+        await s.editarPrestamista(
+          rosa,
+          nombre: '  Lucía   Paredes ',
+          telefono: '911222333',
+        );
+
+        expect(api.ediciones['a1'], (
+          nombre: 'Lucía Paredes',
+          telefono: '911222333',
+        ));
+        expect(rosa.nombre, 'Lucía Paredes');
+        expect(rosa.telefono, '911222333');
+        expect(s.actividad.first.accion, contains('Rosa Delgado'));
+        expect(s.actividad.first.accion, contains('Lucía Paredes'));
+        expect(
+          s.clientes
+              .where((c) => c.prestamistaId == 'a1')
+              .every((c) => c.prestamista == 'Lucía Paredes'),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'Cambiar solo el teléfono lo dice así y sin cambios no llama al SQL',
+      () async {
+        final api = FakeAdminApi();
+        final s = AdminStore(api: api);
+        await s.cargar();
+        final rosa = s.prestamistas.first;
+
+        await s.editarPrestamista(
+          rosa,
+          nombre: rosa.nombre,
+          telefono: rosa.telefono,
+        );
+        expect(api.ediciones, isEmpty);
+
+        await s.editarPrestamista(
+          rosa,
+          nombre: rosa.nombre,
+          telefono: '900111222',
+        );
+        expect(s.actividad.first.accion, startsWith('Cambió el teléfono'));
+      },
+    );
+
+    test('Si el SQL rechaza la edición, los datos no cambian', () async {
+      final s = AdminStore(api: FakeAdminApi(falla: Exception('x')));
+      final rosa = Prestamista(
+        id: 'a1',
+        nombre: 'Rosa Delgado',
+        correo: 'r@c.pe',
+      );
+
+      await expectLater(
+        s.editarPrestamista(rosa, nombre: 'Otra Persona', telefono: ''),
+        throwsException,
+      );
+      expect(rosa.nombre, 'Rosa Delgado');
+      expect(s.actividad, isEmpty);
     });
 
     test('Enviar recuperación usa el correo del prestamista', () async {
@@ -283,28 +422,37 @@ void main() {
       expect(s.clientes.first.textoBusqueda, contains('rosa delgado'));
     });
 
-    test('Un cliente con 2 préstamos activos se marca como segundo préstamo', () {
-      ClienteAdmin con(int activos) => ClienteAdmin.fromJson({
-            'id': 'x',
-            'nombre': 'Ana',
-            'prestamos_activos': activos,
-          });
-      expect(con(1).enSegundoPrestamo, isFalse);
-      expect(con(2).enSegundoPrestamo, isTrue);
-    });
+    test(
+      'Un cliente con 2 préstamos activos se marca como segundo préstamo',
+      () {
+        ClienteAdmin con(int activos) => ClienteAdmin.fromJson({
+          'id': 'x',
+          'nombre': 'Ana',
+          'prestamos_activos': activos,
+        });
+        expect(con(1).enSegundoPrestamo, isFalse);
+        expect(con(2).enSegundoPrestamo, isTrue);
+      },
+    );
 
-    test('El historial del cliente marca el segundo préstamo vigente', () async {
-      final s = AdminStore(api: FakeAdminApi());
-      await s.cargar();
-      await s.cargarClientes();
-      final h = await s.historialDe(s.clientes.first);
-      expect(h.vigentes, 2);
-      expect(h.prestamos.where((p) => p.esSegundo).single.codigo, 'BB22');
-      expect(h.prestamos.first.observaciones.single.texto, contains('emergencia'));
-      expect(h.prestamos.last.orden, 0);
-      expect(h.pagos.single.monto, 75.5);
-      expect(h.pagos.single.codigo, 'AA11');
-    });
+    test(
+      'El historial del cliente marca el segundo préstamo vigente',
+      () async {
+        final s = AdminStore(api: FakeAdminApi());
+        await s.cargar();
+        await s.cargarClientes();
+        final h = await s.historialDe(s.clientes.first);
+        expect(h.vigentes, 2);
+        expect(h.prestamos.where((p) => p.esSegundo).single.codigo, 'BB22');
+        expect(
+          h.prestamos.first.observaciones.single.texto,
+          contains('emergencia'),
+        );
+        expect(h.prestamos.last.orden, 0);
+        expect(h.pagos.single.monto, 75.5);
+        expect(h.pagos.single.codigo, 'AA11');
+      },
+    );
 
     test('Convierte números que llegan como texto', () {
       final p = Prestamista.fromJson({
@@ -380,18 +528,25 @@ void main() {
       expect(s.actividad, isEmpty);
     });
 
-    test('Si no se puede guardar el historial, se avisa sin bloquear la acción',
-        () async {
-      final api = FakeAdminApi()
-        ..fallaHistorial = const PostgrestException(
-            message: 'Could not find the function public.registrar_actividad_admin',
-            code: 'PGRST202');
-      final s = AdminStore(api: api);
-      await s.cargar();
-      await s.cambiarEstado(s.prestamistas.first, EstadoPrestamista.suspendido);
-      expect(api.cambios['a1'], EstadoPrestamista.suspendido);
-      expect(s.errorActividad, contains('Falta ejecutar el script SQL'));
-    });
+    test(
+      'Si no se puede guardar el historial, se avisa sin bloquear la acción',
+      () async {
+        final api = FakeAdminApi()
+          ..fallaHistorial = const PostgrestException(
+            message:
+                'Could not find the function public.registrar_actividad_admin',
+            code: 'PGRST202',
+          );
+        final s = AdminStore(api: api);
+        await s.cargar();
+        await s.cambiarEstado(
+          s.prestamistas.first,
+          EstadoPrestamista.suspendido,
+        );
+        expect(api.cambios['a1'], EstadoPrestamista.suspendido);
+        expect(s.errorActividad, contains('Falta ejecutar el script SQL'));
+      },
+    );
 
     test('El cronograma dice si hay documento y separa la letra vencida', () {
       final c = CronogramaAdmin.fromJson({
@@ -422,5 +577,145 @@ void main() {
       expect(c.letras.last.vencida, isTrue);
       expect(c.letras.last.fecha, '16/12/2026 17:40');
     });
+  });
+
+  test('La captura de pago dice de qué cuota es y se decodifica', () {
+    final entrega = FotoPagoAdmin.fromJson({
+      'id': 'f1',
+      'fecha': '02/12/2026 10:00',
+      'contenido': base64Encode(List<int>.filled(150, 7)),
+    });
+    final cuota = FotoPagoAdmin.fromJson({
+      'id': 'f2',
+      'cuota_numero': 2,
+      'fecha': '09/12/2026 18:30',
+      'contenido': base64Encode(List<int>.filled(150, 7)),
+    });
+    final rota = FotoPagoAdmin.fromJson({'id': 'f3', 'contenido': 'abc'});
+    expect(entrega.titulo, 'Entrega del préstamo');
+    expect(cuota.titulo, 'Cobro de la cuota 2');
+    expect(cuota.bytes, isNotNull);
+    expect(rota.bytes, isNull);
+  });
+
+  test(
+    'El administrador elimina un prestamista y queda en el historial',
+    () async {
+      final api = FakeAdminApi();
+      final s = AdminStore(api: api);
+      await s.cargar();
+      final rosa = s.prestamistas.first;
+      final antes = s.prestamistas.length;
+
+      await s.eliminarPrestamista(rosa);
+
+      expect(api.eliminados, [rosa.id]);
+      expect(s.prestamistas.length, antes - 1);
+      expect(s.prestamistas.any((p) => p.id == rosa.id), isFalse);
+      expect(s.actividad.first.accion, contains('Eliminó la cuenta'));
+    },
+  );
+}
+
+void _pruebasVerificacionDocumento() {
+  test('El cliente llega como pendiente salvo que el admin diga otra cosa', () {
+    final c = ClienteAdmin.fromJson({'id': 'c1', 'nombre': 'Ana Ruiz'});
+    expect(c.docPendiente, isTrue);
+    final r = ClienteAdmin.fromJson({
+      'id': 'c2',
+      'nombre': 'Luis',
+      'verificacion': 'rechazado',
+    });
+    expect(r.docRechazado, isTrue);
+    expect(r.conVerificacion('verificado').docVerificado, isTrue);
+    expect(r.conVerificacion('verificado').nombre, 'Luis');
+  });
+
+  test('La constancia de consentimiento viaja con el cliente', () {
+    final c = ClienteAdmin.fromJson({
+      'id': 'c3',
+      'nombre': 'Marta',
+      'consentimiento': '03/12/2026 00:30',
+    });
+    expect(c.consentimiento, '03/12/2026 00:30');
+    expect(c.conVerificacion('verificado').consentimiento, '03/12/2026 00:30');
+    expect(ClienteAdmin.fromJson({'id': 'c4'}).consentimiento, isEmpty);
+  });
+
+  test('Abrir el documento de un cliente queda en el historial', () async {
+    final api = FakeAdminApi();
+    final s = AdminStore(api: api);
+    await s.cargar();
+    final c = ClienteAdmin.fromJson({'id': 'c9', 'nombre': 'Ana Ruiz'});
+
+    await s.documentosDe(c);
+
+    expect(s.actividad.first.accion, 'Vio el documento de Ana Ruiz');
+    expect(s.actividad.first.tipo, TipoActividad.seguridad);
+  });
+
+  test(
+    'Verificar un cliente guarda el estado y queda en el historial',
+    () async {
+      final api = FakeAdminApi();
+      final s = AdminStore(api: api);
+      await s.cargar();
+      s.clientes.add(ClienteAdmin.fromJson({'id': 'c9', 'nombre': 'Ana Ruiz'}));
+
+      await s.verificarCliente(s.clientes.first, 'rechazado');
+
+      expect(api.verificaciones['c9'], 'rechazado');
+      expect(s.clientes.first.docRechazado, isTrue);
+      expect(
+        s.actividad.first.accion,
+        contains('Rechazó el documento de Ana Ruiz'),
+      );
+    },
+  );
+
+  group('Eliminar cliente', () {
+    test(
+      'El administrador borra un cliente, lo quita de la lista y lo registra',
+      () async {
+        final api = FakeAdminApi();
+        final s = AdminStore(api: api);
+        await s.cargar();
+        final cliente = ClienteAdmin(
+          id: 'k1',
+          prestamistaId: 'a1',
+          prestamista: 'Rosa Delgado',
+          nombre: 'Juan Pérez',
+          prestamos: 2,
+        );
+        s.clientes.add(cliente);
+
+        await s.eliminarCliente(cliente);
+
+        expect(api.clientesBorrados, ['k1']);
+        expect(s.clientes.any((c) => c.id == 'k1'), isFalse);
+        expect(
+          s.actividad.first.accion,
+          'Eliminó al cliente Juan Pérez con 2 préstamos de Rosa Delgado',
+        );
+      },
+    );
+
+    test(
+      'Si la base rechaza el borrado, el cliente sigue en la lista',
+      () async {
+        final s = AdminStore(api: FakeAdminApi(falla: Exception('x')));
+        final cliente = ClienteAdmin(
+          id: 'k2',
+          prestamistaId: 'a1',
+          prestamista: 'Rosa',
+          nombre: 'Ana',
+        );
+        s.clientes.add(cliente);
+
+        await expectLater(s.eliminarCliente(cliente), throwsException);
+        expect(s.clientes, contains(cliente));
+        expect(s.actividad, isEmpty);
+      },
+    );
   });
 }

@@ -79,7 +79,8 @@ List<AvisoProgramado> planAvisosTelefono({
     final fecha = parseFecha(cuota.fecha);
     if (fecha == null) continue;
     final dia = DateTime(fecha.year, fecha.month, fecha.day);
-    final vencida = cuota.estado == EstadoCuota.vencida || fecha.isBefore(ahora);
+    final vencida =
+        cuota.estado == EstadoCuota.vencida || fecha.isBefore(ahora);
     if (vencida) {
       for (var i = 0; i < 3; i++) {
         poner(hoy.add(Duration(days: i)), TonoAviso.vencida);
@@ -89,10 +90,11 @@ List<AvisoProgramado> planAvisosTelefono({
     if (!dia.isBefore(hoy)) poner(dia, TonoAviso.hoy);
   }
 
-  final lista = tonos.entries
-      .map((e) => AvisoProgramado(dia: e.key, tono: e.value))
-      .toList()
-    ..sort((a, b) => a.dia.compareTo(b.dia));
+  final lista =
+      tonos.entries
+          .map((e) => AvisoProgramado(dia: e.key, tono: e.value))
+          .toList()
+        ..sort((a, b) => a.dia.compareTo(b.dia));
   return lista;
 }
 
@@ -110,9 +112,30 @@ Future<void> prepararAvisosTelefono() async {
     ),
   );
   final android = _plugin
-      .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      .resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin
+      >();
   await android?.requestNotificationsPermission();
   await android?.requestExactAlarmsPermission();
+  try {
+    // Android fija la importancia de un canal cuando se crea y una
+    // actualización no la cambia. Por eso hay un canal nuevo con
+    // importancia máxima (el que hace que el aviso emerja) y se borra
+    // el anterior para que no quede duplicado en los ajustes.
+    await android?.deleteNotificationChannel(channelId: _canalAnterior);
+    await android?.createNotificationChannel(
+      const AndroidNotificationChannel(
+        _canalAvisos,
+        'Cuotas',
+        description: 'Aviso cuando hay cuotas por anotar',
+        importance: Importance.max,
+        playSound: true,
+        enableVibration: true,
+      ),
+    );
+  } catch (e) {
+    debugPrint('No se pudo preparar el canal de avisos: $e');
+  }
   _listo = true;
 }
 
@@ -126,8 +149,12 @@ DateTime? momentoRecordatorio(String fecha, String hora) {
   final min = int.parse(match.group(2)!);
   if (h > 23 || min > 59) return null;
   final texto = hora.toLowerCase();
-  final pm = texto.contains('p. m.') || texto.contains('p.m.') || texto.contains('pm');
-  final am = texto.contains('a. m.') || texto.contains('a.m.') || RegExp(r'\bam\b').hasMatch(texto);
+  final pm =
+      texto.contains('p. m.') || texto.contains('p.m.') || texto.contains('pm');
+  final am =
+      texto.contains('a. m.') ||
+      texto.contains('a.m.') ||
+      RegExp(r'\bam\b').hasMatch(texto);
   if (pm && h < 12) h += 12;
   if (am && h == 12) h = 0;
   if (h > 23) return null;
@@ -156,6 +183,42 @@ class AvisoEnHora {
   final String cuerpo;
 }
 
+/// Atajo para elegir cuándo suena un recordatorio.
+class OpcionMomento {
+  const OpcionMomento(this.etiqueta, this.cuando);
+
+  final String etiqueta;
+  final DateTime cuando;
+}
+
+DateTime _alMinuto(DateTime d) =>
+    DateTime(d.year, d.month, d.day, d.hour, d.minute);
+
+/// Momentos que se ofrecen con un toque. Solo salen los que todavía no pasaron.
+/// Con [vence] (el vencimiento de una cuota) también se ofrece avisar antes.
+List<OpcionMomento> opcionesDeMomento({
+  required DateTime ahora,
+  DateTime? vence,
+}) {
+  final lista = <OpcionMomento>[];
+  void poner(String etiqueta, DateTime cuando) {
+    final momento = _alMinuto(cuando);
+    if (momento.isAfter(ahora)) lista.add(OpcionMomento(etiqueta, momento));
+  }
+
+  if (vence != null) {
+    poner('Cuando vence', vence);
+    poner('1 hora antes', vence.subtract(const Duration(hours: 1)));
+    poner('3 horas antes', vence.subtract(const Duration(hours: 3)));
+    poner('1 día antes', vence.subtract(const Duration(days: 1)));
+    poner('2 días antes', vence.subtract(const Duration(days: 2)));
+  }
+  poner('En 2 minutos', ahora.add(const Duration(minutes: 2)));
+  poner('En 1 hora', ahora.add(const Duration(hours: 1)));
+  poner('Mañana 8:00', DateTime(ahora.year, ahora.month, ahora.day + 1, 8));
+  return lista;
+}
+
 /// Los recordatorios pendientes se disparan a la hora guardada.
 List<AvisoEnHora> avisosDeRecordatorios(
   Iterable<Recordatorio> lista,
@@ -168,12 +231,14 @@ List<AvisoEnHora> avisosDeRecordatorios(
     final cuando = momentoRecordatorio(recordatorio.fecha, recordatorio.hora);
     if (cuando == null || !cuando.isAfter(ahora)) continue;
     final motivo = recordatorio.motivo.trim();
-    salida.add(AvisoEnHora(
-      id: idDeRecordatorio(id),
-      cuando: cuando,
-      titulo: motivo.isEmpty ? 'Recordatorio' : motivo,
-      cuerpo: 'Es la hora del aviso que programaste.',
-    ));
+    salida.add(
+      AvisoEnHora(
+        id: idDeRecordatorio(id),
+        cuando: cuando,
+        titulo: motivo.isEmpty ? 'Recordatorio' : motivo,
+        cuerpo: 'Es la hora del aviso que programaste.',
+      ),
+    );
   }
   return salida;
 }
@@ -191,19 +256,22 @@ List<AvisoEnHora> avisosPorCuota(
         prestamo.estado == EstadoPrestamo.finalizado) {
       continue;
     }
-    final pendientes = prestamo.cuotas.where((c) => c.saldoPendiente > 0.001).toList()
-      ..sort((a, b) => a.numero.compareTo(b.numero));
+    final pendientes =
+        prestamo.cuotas.where((c) => c.saldoPendiente > 0.001).toList()
+          ..sort((a, b) => a.numero.compareTo(b.numero));
     var puestos = 0;
     for (final cuota in pendientes) {
       if (puestos >= porPrestamo) break;
       final vence = parseFecha(cuota.fecha);
       if (vence == null || !vence.isAfter(ahora)) continue;
-      salida.add(AvisoEnHora(
-        id: idDeCuota(prestamo.id, cuota.numero),
-        cuando: vence,
-        titulo: 'Cuota por cobrar',
-        cuerpo: 'Una cuota vence ahora. Ábrela para anotar el pago.',
-      ));
+      salida.add(
+        AvisoEnHora(
+          id: idDeCuota(prestamo.id, cuota.numero),
+          cuando: vence,
+          titulo: 'Cuota por cobrar',
+          cuerpo: 'Una cuota vence ahora. Ábrela para anotar el pago.',
+        ),
+      );
       puestos++;
     }
   }
@@ -252,34 +320,20 @@ Future<void> guardarHoraAviso(HoraAviso hora) async {
   await prefs.setString(_claveHoraAviso, '${hora.hora}:${hora.minuto}');
 }
 
-/// Programa una notificación de prueba para que se vea cómo llega.
-Future<bool> probarAvisoEn(Duration espera) async {
-  if (kIsWeb) return false;
-  try {
-    await prepararAvisosTelefono();
-    final modo = await _modoExacto();
-    final cuando = tz.TZDateTime.now(tz.local).add(espera);
-    await _agendar(
-      id: 900000001,
-      titulo: 'Prueba de CrediAPP',
-      cuerpo: 'Así te llegará el aviso en el teléfono.',
-      cuando: cuando,
-      modo: modo,
-    );
-    return true;
-  } catch (e) {
-    debugPrint('No se pudo programar la prueba: $e');
-    return false;
-  }
-}
+const _canalAnterior = 'crediapp_cuotas';
+const _canalAvisos = 'crediapp_avisos_emergentes';
 
 const _detalles = NotificationDetails(
   android: AndroidNotificationDetails(
-    'crediapp_cuotas',
+    _canalAvisos,
     'Cuotas',
     channelDescription: 'Aviso cuando hay cuotas por anotar',
-    importance: Importance.high,
-    priority: Priority.high,
+    importance: Importance.max,
+    priority: Priority.max,
+    playSound: true,
+    enableVibration: true,
+    category: AndroidNotificationCategory.reminder,
+    visibility: NotificationVisibility.public,
   ),
   iOS: DarwinNotificationDetails(),
 );
@@ -294,7 +348,9 @@ Future<void> cancelarAvisosTelefono() async {
 
 Future<AndroidScheduleMode> _modoExacto() async {
   final android = _plugin
-      .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      .resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin
+      >();
   final puede = await android?.canScheduleExactNotifications();
   if (puede == false) return AndroidScheduleMode.inexactAllowWhileIdle;
   return AndroidScheduleMode.exactAllowWhileIdle;
@@ -431,7 +487,8 @@ Future<void> programarAvisosTelefono({
         horaAviso.minuto,
       );
       if (!cuando.isAfter(tz.TZDateTime.now(lima))) {
-        final marca = 'crediapp_aviso_${aviso.id}_${horaAviso.hora}_${horaAviso.minuto}';
+        final marca =
+            'crediapp_aviso_${aviso.id}_${horaAviso.hora}_${horaAviso.minuto}';
         if (prefs.getBool(marca) == true) continue;
         await _plugin.show(
           id: aviso.id,

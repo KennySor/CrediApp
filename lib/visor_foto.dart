@@ -39,13 +39,25 @@ class FotoGuardada extends StatelessWidget {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.picture_as_pdf_outlined, size: 42, color: CrediColors.vino),
+                        Icon(
+                          Icons.picture_as_pdf_outlined,
+                          size: 42,
+                          color: CrediColors.vino,
+                        ),
                         SizedBox(height: 8),
-                        Text('PDF del documento', style: TextStyle(fontWeight: FontWeight.w700)),
+                        Text(
+                          'PDF del documento',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
                       ],
                     ),
                   )
-                : Image.memory(bytes, height: alto, width: double.infinity, fit: BoxFit.cover),
+                : Image.memory(
+                    bytes,
+                    height: alto,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                  ),
           ),
         ),
         Row(
@@ -68,10 +80,20 @@ class FotoGuardada extends StatelessWidget {
 
   void _abrir(BuildContext context) {
     if (esPdf(bytes)) {
-      abrirVisorPdf(context, bytes: bytes, titulo: titulo, nombreArchivo: nombreArchivo);
+      abrirVisorPdf(
+        context,
+        bytes: bytes,
+        titulo: titulo,
+        nombreArchivo: nombreArchivo,
+      );
       return;
     }
-    abrirVisorFoto(context, bytes: bytes, titulo: titulo, nombreArchivo: nombreArchivo);
+    abrirVisorFoto(
+      context,
+      bytes: bytes,
+      titulo: titulo,
+      nombreArchivo: nombreArchivo,
+    );
   }
 
   void _guardar(BuildContext context) {
@@ -92,7 +114,11 @@ Future<void> abrirVisorFoto(
   return Navigator.push(
     context,
     MaterialPageRoute(
-      builder: (_) => _VisorFoto(bytes: bytes, titulo: titulo, nombreArchivo: nombreArchivo),
+      builder: (_) => _VisorFoto(
+        bytes: bytes,
+        titulo: titulo,
+        nombreArchivo: nombreArchivo,
+      ),
     ),
   );
 }
@@ -110,7 +136,8 @@ Future<void> guardarFotoEnTelefono(
     await Gal.putImageBytes(bytes, name: nombre);
     if (context.mounted) aviso(context, 'Foto guardada en el teléfono.');
   } catch (_) {
-    if (context.mounted) aviso(context, 'No se pudo guardar la foto. Revisa el permiso de fotos.');
+    if (context.mounted)
+      aviso(context, 'No se pudo guardar la foto. Revisa el permiso de fotos.');
   }
 }
 
@@ -132,11 +159,15 @@ class _VisorFoto extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: Text(titulo, style: const TextStyle(color: Colors.white, fontSize: 16)),
+        title: Text(
+          titulo,
+          style: const TextStyle(color: Colors.white, fontSize: 16),
+        ),
         actions: [
           IconButton(
             tooltip: 'Descargar',
-            onPressed: () => guardarFotoEnTelefono(context, bytes, nombreArchivo),
+            onPressed: () =>
+                guardarFotoEnTelefono(context, bytes, nombreArchivo),
             icon: const Icon(Icons.download_outlined),
           ),
         ],
@@ -173,7 +204,8 @@ Future<void> abrirVisorPdf(
   return Navigator.push(
     context,
     MaterialPageRoute(
-      builder: (_) => _VisorPdf(bytes: bytes, titulo: titulo, nombreArchivo: nombreArchivo),
+      builder: (_) =>
+          _VisorPdf(bytes: bytes, titulo: titulo, nombreArchivo: nombreArchivo),
     ),
   );
 }
@@ -221,7 +253,8 @@ class _VisorPdf extends StatelessWidget {
         actions: [
           IconButton(
             tooltip: 'Descargar',
-            onPressed: () => guardarPdfEnTelefono(context, bytes, nombreArchivo),
+            onPressed: () =>
+                guardarPdfEnTelefono(context, bytes, nombreArchivo),
             icon: const Icon(Icons.download_outlined),
           ),
         ],
@@ -232,9 +265,19 @@ class _VisorPdf extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.picture_as_pdf_outlined, size: 64, color: CrediColors.vino),
+              Icon(
+                Icons.picture_as_pdf_outlined,
+                size: 64,
+                color: CrediColors.vino,
+              ),
               const SizedBox(height: 12),
-              Text(titulo, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+              Text(
+                titulo,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 18,
+                ),
+              ),
               const SizedBox(height: 8),
               Text(
                 'El PDF quedó guardado con el cliente. Descárgalo para abrirlo.',

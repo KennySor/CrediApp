@@ -9,7 +9,8 @@ Future<bool> abrirDocx(List<int> bytes) async {
   await archivo.writeAsBytes(bytes, flush: true);
   final resultado = await OpenFilex.open(
     archivo.path,
-    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    type:
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   );
   return resultado.type == ResultType.done;
 }

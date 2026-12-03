@@ -1,4 +1,3 @@
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
@@ -23,14 +22,14 @@ Future<void> main() async {
   await Supabase.initialize(
     url: 'https://ijlqgyvjqnrdinolekil.supabase.co',
     publishableKey: 'sb_publishable_7krO34CKxmKQxdYeQwtbxQ_DOnd1xrG',
-    authOptions: FlutterAuthClientOptions(
-      detectSessionInUri: !kIsWeb,
-    ),
+    authOptions: FlutterAuthClientOptions(detectSessionInUri: !kIsWeb),
   );
 
   if (kIsWeb && _esEnlaceDeAuth(enlaceInicial)) {
     try {
-      final sesion = await Supabase.instance.client.auth.getSessionFromUrl(enlaceInicial);
+      final sesion = await Supabase.instance.client.auth.getSessionFromUrl(
+        enlaceInicial,
+      );
       limpiarParametrosAuth();
       final tipo = sesion.redirectType ?? '';
       if (tipo == 'recovery' || tipo == 'passwordRecovery') {
@@ -64,7 +63,9 @@ class _PuertaAppState extends State<PuertaApp> {
   Widget? _panel;
 
   Widget _panelSiHaySesion() {
-    final correo = Supabase.instance.client.auth.currentUser?.email?.trim().toLowerCase();
+    final correo = Supabase.instance.client.auth.currentUser?.email
+        ?.trim()
+        .toLowerCase();
     if (correo == null || correo.isEmpty || !supabaseAuthService.tieneSesion) {
       return const LoginPage();
     }
@@ -83,7 +84,8 @@ class _PuertaAppState extends State<PuertaApp> {
     return ListenableBuilder(
       listenable: recuperacionPorCorreo,
       builder: (context, _) {
-        if (recuperacionPorCorreo.value) return const NuevaClaveRecuperadaPage();
+        if (recuperacionPorCorreo.value)
+          return const NuevaClaveRecuperadaPage();
         return _panelSiHaySesion();
       },
     );

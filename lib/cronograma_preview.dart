@@ -38,7 +38,9 @@ List<LetraPrevista> letrasDelPrestamo({
   if (!monto.isFinite || monto <= 0) return const [];
   if (!tasa.isFinite || tasa < 0) return const [];
   if (cuotas < 1 || cuotas > topeCuotas(frecuencia)) return const [];
-  final cuota = double.parse(((monto * (1 + tasa / 100)) / cuotas).toStringAsFixed(2));
+  final cuota = double.parse(
+    ((monto * (1 + tasa / 100)) / cuotas).toStringAsFixed(2),
+  );
   final inicio = DateTime(
     emision.year,
     emision.month,
@@ -67,10 +69,33 @@ double totalADevolver(List<LetraPrevista> letras) {
 }
 
 String fechaLetra(DateTime fecha) {
-  const dias = ['', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
-  const meses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'set', 'oct', 'nov', 'dic'];
+  const dias = [
+    '',
+    'lunes',
+    'martes',
+    'miércoles',
+    'jueves',
+    'viernes',
+    'sábado',
+    'domingo',
+  ];
+  const meses = [
+    'ene',
+    'feb',
+    'mar',
+    'abr',
+    'may',
+    'jun',
+    'jul',
+    'ago',
+    'set',
+    'oct',
+    'nov',
+    'dic',
+  ];
   final dia = fecha.day.toString().padLeft(2, '0');
-  final texto = '${dias[fecha.weekday]}, $dia ${meses[fecha.month - 1]}. ${fecha.year}';
+  final texto =
+      '${dias[fecha.weekday]}, $dia ${meses[fecha.month - 1]}. ${fecha.year}';
   if (fecha.hour == 0 && fecha.minute == 0) return texto;
   final hora = fecha.hour.toString().padLeft(2, '0');
   final minuto = fecha.minute.toString().padLeft(2, '0');
@@ -78,8 +103,11 @@ String fechaLetra(DateTime fecha) {
 }
 
 String avisoPrimeraCuota(String frecuencia) {
-  if (frecuencia == 'Diaria') return 'La primera cuota vence 1 día después, a la misma hora.';
-  if (frecuencia == 'Quincenal') return 'La primera cuota vence 14 días después, a la misma hora.';
-  if (frecuencia == 'Mensual') return 'La primera cuota vence un mes después, a la misma hora.';
+  if (frecuencia == 'Diaria')
+    return 'La primera cuota vence 1 día después, a la misma hora.';
+  if (frecuencia == 'Quincenal')
+    return 'La primera cuota vence 14 días después, a la misma hora.';
+  if (frecuencia == 'Mensual')
+    return 'La primera cuota vence un mes después, a la misma hora.';
   return 'La primera cuota vence 7 días después, a la misma hora.';
 }

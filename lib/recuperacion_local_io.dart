@@ -77,7 +77,8 @@ Future<void> soltarRecuperacion() async {
 }
 
 Future<void> reclamarSesionRecuperacion() async {
-  if (!Platform.isAndroid || _aplicandoSesion || recuperacionPorCorreo.value) return;
+  if (!Platform.isAndroid || _aplicandoSesion || recuperacionPorCorreo.value)
+    return;
   Map<dynamic, dynamic>? data;
   try {
     data = await _canal.invokeMapMethod<dynamic, dynamic>('tomar');

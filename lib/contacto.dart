@@ -23,8 +23,7 @@ Future<void> abrirWhatsapp(
   BuildContext context,
   String telefono,
   String mensaje,
-) =>
-    abrirWhatsappCon(ScaffoldMessenger.of(context), telefono, mensaje);
+) => abrirWhatsappCon(ScaffoldMessenger.of(context), telefono, mensaje);
 
 /// Igual que [abrirWhatsapp], para usarlo cuando la pantalla ya se cerró (por ejemplo desde un SnackBar).
 Future<void> abrirWhatsappCon(
@@ -32,17 +31,24 @@ Future<void> abrirWhatsappCon(
   String telefono,
   String mensaje,
 ) async {
-  void decir(String texto) => messenger.showSnackBar(SnackBar(content: Text(texto)));
+  void decir(String texto) =>
+      messenger.showSnackBar(SnackBar(content: Text(texto)));
 
   final numero = telefonoParaWhatsapp(telefono);
   if (numero == null) {
     decir('Este cliente no tiene un celular válido. Corrígelo en su ficha.');
     return;
   }
-  final enlace = Uri.parse('https://wa.me/$numero?text=${Uri.encodeComponent(mensaje)}');
+  final enlace = Uri.parse(
+    'https://wa.me/$numero?text=${Uri.encodeComponent(mensaje)}',
+  );
   try {
-    final abierto = await launchUrl(enlace, mode: LaunchMode.externalApplication);
-    if (!abierto) decir('No se pudo abrir WhatsApp. Revisa que esté instalado.');
+    final abierto = await launchUrl(
+      enlace,
+      mode: LaunchMode.externalApplication,
+    );
+    if (!abierto)
+      decir('No se pudo abrir WhatsApp. Revisa que esté instalado.');
   } catch (_) {
     decir('No se pudo abrir WhatsApp. Revisa que esté instalado.');
   }
@@ -53,17 +59,25 @@ Future<void> llamarCliente(BuildContext context, String telefono) async {
   final numero = telefonoParaWhatsapp(telefono);
   if (numero == null) {
     messenger.showSnackBar(
-      const SnackBar(content: Text('Este cliente no tiene un celular válido. Corrígelo en su ficha.')),
+      const SnackBar(
+        content: Text(
+          'Este cliente no tiene un celular válido. Corrígelo en su ficha.',
+        ),
+      ),
     );
     return;
   }
   try {
     final abierto = await launchUrl(Uri(scheme: 'tel', path: '+$numero'));
     if (!abierto) {
-      messenger.showSnackBar(const SnackBar(content: Text('No se pudo abrir el teléfono.')));
+      messenger.showSnackBar(
+        const SnackBar(content: Text('No se pudo abrir el teléfono.')),
+      );
     }
   } catch (_) {
-    messenger.showSnackBar(const SnackBar(content: Text('No se pudo abrir el teléfono.')));
+    messenger.showSnackBar(
+      const SnackBar(content: Text('No se pudo abrir el teléfono.')),
+    );
   }
 }
 

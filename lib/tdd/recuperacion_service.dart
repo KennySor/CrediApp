@@ -18,16 +18,29 @@ class RecuperacionService {
   RecuperacionService(this._repo);
   final RecuperacionRepository _repo;
 
-  Future<Resultado<void>> solicitarCodigo(String correo, {required DateTime ahora}) async {
+  Future<Resultado<void>> solicitarCodigo(
+    String correo, {
+    required DateTime ahora,
+  }) async {
     try {
       final ok = await _repo.existeCorreo(correo.trim().toLowerCase());
       if (!ok) {
-        return const Resultado('CORREO_NO_REGISTRADO', 'No encontramos una cuenta con ese correo');
+        return const Resultado(
+          'CORREO_NO_REGISTRADO',
+          'No encontramos una cuenta con ese correo',
+        );
       }
       await _repo.crearCodigo(correo.trim().toLowerCase(), ahora);
-      return const Resultado('OK', 'Instrucciones enviadas a su correo', ok: true);
+      return const Resultado(
+        'OK',
+        'Instrucciones enviadas a su correo',
+        ok: true,
+      );
     } on ConexionException {
-      return const Resultado('ERROR_INTERNO', 'Error de base de datos: recuperación bloqueada');
+      return const Resultado(
+        'ERROR_INTERNO',
+        'Error de base de datos: recuperación bloqueada',
+      );
     }
   }
 
@@ -43,12 +56,18 @@ class RecuperacionService {
         return const Resultado('CODIGO_INVALIDO', 'Código inválido');
       }
       if (ahora.isAfter(guardado.expiraEn)) {
-        return const Resultado('CODIGO_EXPIRADO', 'Código expirado: puede reenviarlo');
+        return const Resultado(
+          'CODIGO_EXPIRADO',
+          'Código expirado: puede reenviarlo',
+        );
       }
       await _repo.actualizarClave(correo.trim().toLowerCase(), nuevaClave);
       return const Resultado('OK', 'Contraseña actualizada', ok: true);
     } on ConexionException {
-      return const Resultado('ERROR_INTERNO', 'Error de base de datos: recuperación bloqueada');
+      return const Resultado(
+        'ERROR_INTERNO',
+        'Error de base de datos: recuperación bloqueada',
+      );
     }
   }
 }
@@ -68,8 +87,12 @@ class PerfilService {
     String? imagenMime,
   }) async {
     try {
-      if (imagenMime != null && !{'image/jpeg', 'image/png', 'image/webp'}.contains(imagenMime)) {
-        return const Resultado('FORMATO_NO_SOPORTADO', 'Formato de imagen no soportado');
+      if (imagenMime != null &&
+          !{'image/jpeg', 'image/png', 'image/webp'}.contains(imagenMime)) {
+        return const Resultado(
+          'FORMATO_NO_SOPORTADO',
+          'Formato de imagen no soportado',
+        );
       }
       if (nombre.trim().length < 3) {
         return const Resultado('DATOS_INVALIDOS', 'Nombre inválido');
@@ -77,7 +100,10 @@ class PerfilService {
       await _repo.guardarPerfil(usuarioId, nombre.trim(), telefono.trim());
       return const Resultado('OK', 'Perfil actualizado', ok: true);
     } on ConexionException {
-      return const Resultado('ERROR_INTERNO', 'Conflicto de versión al guardar');
+      return const Resultado(
+        'ERROR_INTERNO',
+        'Conflicto de versión al guardar',
+      );
     }
   }
 }

@@ -46,20 +46,28 @@ class RecordatorioService {
       return const Resultado('OBLIGATORIO', 'Este campo es obligatorio');
     }
     if (!prestamoExiste) {
-      return const Resultado('REGISTRO_ELIMINADO', 'El registro asociado ya no existe');
+      return const Resultado(
+        'REGISTRO_ELIMINADO',
+        'El registro asociado ya no existe',
+      );
     }
     try {
-      final r = await _repo.crear(RecordatorioTdd(
-        id: 'r${DateTime.now().millisecondsSinceEpoch}',
-        titulo: titulo.trim(),
-        motivo: motivo.trim(),
-        fecha: fecha.trim(),
-        hora: hora.trim(),
-        prestamoExiste: prestamoExiste,
-      ));
+      final r = await _repo.crear(
+        RecordatorioTdd(
+          id: 'r${DateTime.now().millisecondsSinceEpoch}',
+          titulo: titulo.trim(),
+          motivo: motivo.trim(),
+          fecha: fecha.trim(),
+          hora: hora.trim(),
+          prestamoExiste: prestamoExiste,
+        ),
+      );
       return Resultado('OK', 'Recordatorio guardado', dato: r, ok: true);
     } on ConexionException {
-      return const Resultado('ERROR_CONEXION', 'Error crítico de conexión con el servidor web');
+      return const Resultado(
+        'ERROR_CONEXION',
+        'Error crítico de conexión con el servidor web',
+      );
     }
   }
 
@@ -80,7 +88,8 @@ class RecordatorioService {
   }) async {
     try {
       final r = await _repo.buscar(id);
-      if (r == null) return const Resultado('NO_ENCONTRADO', 'Recordatorio no encontrado');
+      if (r == null)
+        return const Resultado('NO_ENCONTRADO', 'Recordatorio no encontrado');
       if (fecha != null) r.fecha = fecha;
       if (hora != null) r.hora = hora;
       if (motivo != null) r.motivo = motivo;
@@ -101,8 +110,18 @@ class RecordatorioService {
   }
 
   Resultado<String> notificacionPorVencer(String cliente, String cuota) =>
-      Resultado('OK', 'Cuota $cuota de $cliente próxima a vencer', dato: 'por_vencer', ok: true);
+      Resultado(
+        'OK',
+        'Cuota $cuota de $cliente próxima a vencer',
+        dato: 'por_vencer',
+        ok: true,
+      );
 
   Resultado<String> notificacionVencida(String cliente, String cuota) =>
-      Resultado('OK', 'Cuota $cuota de $cliente vencida', dato: 'vencida', ok: true);
+      Resultado(
+        'OK',
+        'Cuota $cuota de $cliente vencida',
+        dato: 'vencida',
+        ok: true,
+      );
 }

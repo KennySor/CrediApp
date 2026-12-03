@@ -13,59 +13,62 @@ void main() {
     expect(telefonoParaWhatsapp(''), isNull);
   });
 
-  test('El recordatorio cambia según la cuota esté vencida, sea hoy o futura', () {
-    final ahora = DateTime(2026, 12, 2, 10);
-    final vencida = mensajeRecordatorio(
-      cliente: 'MARÍA LÓPEZ',
-      prestamista: 'valery terrones',
-      codigo: '12',
-      cuotaNumero: 3,
-      vence: DateTime(2026, 11, 20, 8),
-      saldo: 150,
-      ahora: ahora,
-    );
-    expect(vencida, startsWith('Hola María'));
-    expect(vencida, contains('te escribe Valery'));
-    expect(vencida, contains('venció el 20/11/2026'));
-    expect(vencida, contains('S/ 150.00'));
-    expect(vencida, contains('recargo'));
+  test(
+    'El recordatorio cambia según la cuota esté vencida, sea hoy o futura',
+    () {
+      final ahora = DateTime(2026, 12, 2, 10);
+      final vencida = mensajeRecordatorio(
+        cliente: 'MARÍA LÓPEZ',
+        prestamista: 'valery terrones',
+        codigo: '12',
+        cuotaNumero: 3,
+        vence: DateTime(2026, 11, 20, 8),
+        saldo: 150,
+        ahora: ahora,
+      );
+      expect(vencida, startsWith('Hola María'));
+      expect(vencida, contains('te escribe Valery'));
+      expect(vencida, contains('venció el 20/11/2026'));
+      expect(vencida, contains('S/ 150.00'));
+      expect(vencida, contains('recargo'));
 
-    final hoy = mensajeRecordatorio(
-      cliente: 'María',
-      prestamista: 'Valery',
-      codigo: '12',
-      cuotaNumero: 3,
-      vence: DateTime(2026, 12, 2, 18),
-      saldo: 150,
-      ahora: ahora,
-    );
-    expect(hoy, contains('vence hoy'));
-    expect(hoy, isNot(contains('recargo')));
+      final hoy = mensajeRecordatorio(
+        cliente: 'María',
+        prestamista: 'Valery',
+        codigo: '12',
+        cuotaNumero: 3,
+        vence: DateTime(2026, 12, 2, 18),
+        saldo: 150,
+        ahora: ahora,
+      );
+      expect(hoy, contains('vence hoy'));
+      expect(hoy, isNot(contains('recargo')));
 
-    final manana = mensajeRecordatorio(
-      cliente: 'María',
-      prestamista: '',
-      codigo: '12',
-      cuotaNumero: 3,
-      vence: DateTime(2026, 12, 3, 8),
-      saldo: 150,
-      ahora: ahora,
-    );
-    expect(manana, contains('mañana (03/12/2026)'));
-    expect(manana, contains('te escribo por tu préstamo'));
+      final manana = mensajeRecordatorio(
+        cliente: 'María',
+        prestamista: '',
+        codigo: '12',
+        cuotaNumero: 3,
+        vence: DateTime(2026, 12, 3, 8),
+        saldo: 150,
+        ahora: ahora,
+      );
+      expect(manana, contains('mañana (03/12/2026)'));
+      expect(manana, contains('te escribo por tu préstamo'));
 
-    final luego = mensajeRecordatorio(
-      cliente: 'María',
-      prestamista: 'Valery',
-      codigo: '12',
-      cuotaNumero: 3,
-      vence: DateTime(2026, 12, 9, 8),
-      saldo: 150.5,
-      ahora: ahora,
-    );
-    expect(luego, contains('vence el 09/12/2026'));
-    expect(luego, contains('S/ 150.50'));
-  });
+      final luego = mensajeRecordatorio(
+        cliente: 'María',
+        prestamista: 'Valery',
+        codigo: '12',
+        cuotaNumero: 3,
+        vence: DateTime(2026, 12, 9, 8),
+        saldo: 150.5,
+        ahora: ahora,
+      );
+      expect(luego, contains('vence el 09/12/2026'));
+      expect(luego, contains('S/ 150.50'));
+    },
+  );
 
   test('El recibo dice el saldo o que el préstamo quedó cancelado', () {
     final conSaldo = mensajeRecibo(
@@ -94,7 +97,12 @@ void main() {
 
   test('El archivo para Excel separa con ; y protege las comillas', () {
     final texto = csvCobros([
-      Pago(clienteNombre: 'Ana "la mejor"', detalle: 'Cuota 1', fecha: '01/12/2026', monto: 100.5),
+      Pago(
+        clienteNombre: 'Ana "la mejor"',
+        detalle: 'Cuota 1',
+        fecha: '01/12/2026',
+        monto: 100.5,
+      ),
     ]);
     expect(texto.startsWith('\uFEFF'), isTrue);
     expect(texto, contains('Fecha;Cliente;Detalle;Monto (S/)'));

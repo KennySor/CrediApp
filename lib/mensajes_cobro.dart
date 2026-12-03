@@ -30,7 +30,9 @@ String mensajeRecordatorio({
   required double saldo,
   required DateTime ahora,
 }) {
-  final saludo = primerNombre(cliente).isEmpty ? 'Hola' : 'Hola ${primerNombre(cliente)}';
+  final saludo = primerNombre(cliente).isEmpty
+      ? 'Hola'
+      : 'Hola ${primerNombre(cliente)}';
   final firma = primerNombre(prestamista).isEmpty
       ? 'te escribo por tu préstamo.'
       : 'te escribe ${primerNombre(prestamista)}.';
@@ -66,19 +68,25 @@ String mensajeRecibo({
   required String fecha,
   double? saldoPrestamo,
 }) {
-  final saludo = primerNombre(cliente).isEmpty ? 'Hola' : 'Hola ${primerNombre(cliente)}';
-  final firma = primerNombre(prestamista).isEmpty ? '' : ' Te saluda ${primerNombre(prestamista)}.';
+  final saludo = primerNombre(cliente).isEmpty
+      ? 'Hola'
+      : 'Hola ${primerNombre(cliente)}';
+  final firma = primerNombre(prestamista).isEmpty
+      ? ''
+      : ' Te saluda ${primerNombre(prestamista)}.';
   final cuota = cuotaNumero == null || cuotaNumero < 1
       ? 'del préstamo #$codigo'
       : 'de la cuota $cuotaNumero del préstamo #$codigo';
-  final base = '$saludo, recibí tu pago de ${_dosDecimales(monto)} $cuota el $fecha.';
+  final base =
+      '$saludo, recibí tu pago de ${_dosDecimales(monto)} $cuota el $fecha.';
   String cierre;
   if (saldoPrestamo == null) {
     cierre = ' Gracias por tu pago.';
   } else if (saldoPrestamo <= 0.001) {
     cierre = ' Con este pago tu préstamo queda cancelado. ¡Gracias!';
   } else {
-    cierre = ' Te queda un saldo de ${_dosDecimales(saldoPrestamo)} en este préstamo. Gracias por tu pago.';
+    cierre =
+        ' Te queda un saldo de ${_dosDecimales(saldoPrestamo)} en este préstamo. Gracias por tu pago.';
   }
   return '$base$cierre$firma';
 }
@@ -112,7 +120,8 @@ List<({DateTime mes, double total})> cobradoPorMes(
     var total = 0.0;
     for (final p in pagos) {
       final d = parseFecha(p.fecha);
-      if (d != null && d.year == mes.year && d.month == mes.month) total += p.monto;
+      if (d != null && d.year == mes.year && d.month == mes.month)
+        total += p.monto;
     }
     salida.add((mes: mes, total: double.parse(total.toStringAsFixed(2))));
   }
@@ -131,7 +140,8 @@ String csvResumen({
     '',
     'Mes;Cobrado (S/)',
     ...meses.map(
-      (m) => '${m.mes.month.toString().padLeft(2, '0')}/${m.mes.year};${num(m.total)}',
+      (m) =>
+          '${m.mes.month.toString().padLeft(2, '0')}/${m.mes.year};${num(m.total)}',
     ),
   ];
   return '\uFEFF${filas.join('\r\n')}\r\n';

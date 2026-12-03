@@ -28,8 +28,12 @@ class PanelService {
       final lista = await _prestamos.listar();
       final prestado = lista.fold<double>(0, (s, p) => s + p.monto);
       final saldo = lista.fold<double>(0, (s, p) => s + p.saldo);
-      final activos = lista.where((p) => p.estado == EstadoPrestamoTdd.activo).length;
-      final cancelados = lista.where((p) => p.estado == EstadoPrestamoTdd.cancelado).length;
+      final activos = lista
+          .where((p) => p.estado == EstadoPrestamoTdd.activo)
+          .length;
+      final cancelados = lista
+          .where((p) => p.estado == EstadoPrestamoTdd.cancelado)
+          .length;
       final cobrado = prestado - saldo;
       final r = ResumenCartera(
         prestado: prestado.isNaN ? 0 : prestado,
@@ -40,7 +44,10 @@ class PanelService {
       );
       return Resultado('OK', 'Resumen general', dato: r, ok: true);
     } on ConexionException {
-      return const Resultado('ERROR_CARGA', 'Error de carga del widget de resumen');
+      return const Resultado(
+        'ERROR_CARGA',
+        'Error de carga del widget de resumen',
+      );
     }
   }
 

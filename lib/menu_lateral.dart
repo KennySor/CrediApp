@@ -42,8 +42,14 @@ class MenuLateral extends StatelessWidget {
         title: Text('Cerrar sesión'),
         content: Text('¿Seguro que deseas salir?'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text('Salir')),
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: Text('Salir'),
+          ),
         ],
       ),
     );
@@ -63,12 +69,15 @@ class MenuLateral extends StatelessWidget {
         ? store.nombre.trim()
         : (usuario?.userMetadata?['nombre']?.toString().trim() ?? '');
     final correo = usuario?.email ?? '';
-    final partes = nombre.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    final partes = nombre
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
     final iniciales = partes.isEmpty
         ? '?'
         : partes.length == 1
-            ? partes.first[0].toUpperCase()
-            : (partes[0][0] + partes[1][0]).toUpperCase();
+        ? partes.first[0].toUpperCase()
+        : (partes[0][0] + partes[1][0]).toUpperCase();
 
     return Drawer(
       child: SafeArea(
@@ -89,7 +98,11 @@ class MenuLateral extends StatelessWidget {
                     backgroundColor: CrediColors.vinoBoton,
                     child: Text(
                       iniciales,
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 18),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 18,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -101,13 +114,20 @@ class MenuLateral extends StatelessWidget {
                           nombre.isEmpty ? 'Mi cuenta' : nombre,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 16,
+                          ),
                         ),
                         Text(
                           correo,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white70, fontSize: 12),
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 12,
+                          ),
                         ),
                       ],
                     ),
@@ -125,13 +145,15 @@ class MenuLateral extends StatelessWidget {
                     titulo: 'Registrar un pago',
                     detalle: 'Anota lo que te pagó un cliente',
                     destacada: true,
-                    onTap: () => _abrir(context, () => const ElegirPrestamoPagoPage()),
+                    onTap: () =>
+                        _abrir(context, () => const ElegirPrestamoPagoPage()),
                   ),
                   _Opcion(
                     icono: Icons.add_card_outlined,
                     titulo: 'Nuevo préstamo',
                     detalle: 'Monto, interés y cuotas',
-                    onTap: () => _abrir(context, () => const NuevoPrestamoPage()),
+                    onTap: () =>
+                        _abrir(context, () => const NuevoPrestamoPage()),
                   ),
                   _Opcion(
                     icono: Icons.person_add_alt,
@@ -187,7 +209,8 @@ class MenuLateral extends StatelessWidget {
                     icono: Icons.alarm,
                     titulo: 'Recordatorios',
                     detalle: 'Un aviso en tu teléfono a la hora que elijas',
-                    onTap: () => _abrir(context, () => const RecordatoriosPage()),
+                    onTap: () =>
+                        _abrir(context, () => const RecordatoriosPage()),
                   ),
                   const _Seccion('Mi cuenta'),
                   _Opcion(
@@ -205,8 +228,15 @@ class MenuLateral extends StatelessWidget {
                   ListenableBuilder(
                     listenable: temaOscuro,
                     builder: (context, _) => SwitchListTile(
-                      secondary: Icon(temaOscuro.value ? Icons.dark_mode_outlined : Icons.light_mode_outlined),
-                      title: const Text('Modo oscuro', style: TextStyle(fontWeight: FontWeight.w600)),
+                      secondary: Icon(
+                        temaOscuro.value
+                            ? Icons.dark_mode_outlined
+                            : Icons.light_mode_outlined,
+                      ),
+                      title: const Text(
+                        'Modo oscuro',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
                       value: temaOscuro.value,
                       onChanged: (valor) async {
                         cambiarModoOscuro(valor);
@@ -223,7 +253,10 @@ class MenuLateral extends StatelessWidget {
               leading: Icon(Icons.logout, color: CrediColors.rojo),
               title: Text(
                 'Cerrar sesión',
-                style: TextStyle(color: CrediColors.rojo, fontWeight: FontWeight.w700),
+                style: TextStyle(
+                  color: CrediColors.rojo,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               onTap: () => _cerrarSesion(context),
             ),
@@ -281,8 +314,14 @@ class _Opcion extends StatelessWidget {
         tileColor: destacada ? CrediColors.rosaSuave : null,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         leading: Icon(icono, color: CrediColors.vino),
-        title: Text(titulo, style: const TextStyle(fontWeight: FontWeight.w700)),
-        subtitle: Text(detalle, style: TextStyle(color: CrediColors.muted, fontSize: 12)),
+        title: Text(
+          titulo,
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+        subtitle: Text(
+          detalle,
+          style: TextStyle(color: CrediColors.muted, fontSize: 12),
+        ),
       ),
     );
   }

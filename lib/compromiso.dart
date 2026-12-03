@@ -19,16 +19,23 @@ String textoCompromiso({
   DateTime? firmadoEn,
   String codigo = '',
 }) {
-  final quien = prestamista.trim().isEmpty ? 'el prestamista' : prestamista.trim();
+  final quien = prestamista.trim().isEmpty
+      ? 'el prestamista'
+      : prestamista.trim();
   final letras = cuotas
-      .map((c) => 'Cuota ${c.numero.toString().padLeft(2, '0')}: ${c.fecha} · ${soles(c.monto)}')
+      .map(
+        (c) =>
+            'Cuota ${c.numero.toString().padLeft(2, '0')}: ${c.fecha} · ${soles(c.monto)}',
+      )
       .join('\n');
   final total = cuotas.fold<double>(0, (suma, c) => suma + c.monto);
   final cierre = firmadoEn == null
       ? 'Al firmar con el dedo, esta constancia queda guardada en la cuenta.'
       : 'Firmado con el dedo en el teléfono el ${fechaHoraTexto(firmadoEn)}.';
   final lista = letras.isEmpty ? 'Sin cuotas cargadas.' : letras;
-  final numero = codigo.trim().isEmpty ? '' : 'Préstamo N.º ${codigo.trim()}\n\n';
+  final numero = codigo.trim().isEmpty
+      ? ''
+      : 'Préstamo N.º ${codigo.trim()}\n\n';
   return '''
 Compromiso de pago
 
@@ -42,7 +49,8 @@ Total a devolver: ${soles(total)}.
 
 $cierre
 
-Este respaldo queda guardado en CrediAPP. No es un certificado digital.'''.trim();
+Este respaldo queda guardado en CrediAPP. No es un certificado digital.'''
+      .trim();
 }
 
 /// Ids de préstamos que ya tienen compromiso firmado o PDF subido.

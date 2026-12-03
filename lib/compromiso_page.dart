@@ -53,7 +53,9 @@ class _CompromisoPageState extends State<CompromisoPage> {
       setState(() => _guardado = actual);
     } catch (_) {
       if (!mounted) return;
-      setState(() => _error = 'No se pudo leer el respaldo. Revisa la conexión.');
+      setState(
+        () => _error = 'No se pudo leer el respaldo. Revisa la conexión.',
+      );
     } finally {
       if (mounted) setState(() => _cargando = false);
     }
@@ -95,8 +97,14 @@ class _CompromisoPageState extends State<CompromisoPage> {
             'La firma anterior sigue guardada. Esta queda como el respaldo más reciente.',
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
-            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Guardar')),
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Guardar'),
+            ),
           ],
         ),
       );
@@ -116,7 +124,8 @@ class _CompromisoPageState extends State<CompromisoPage> {
       if (!mounted) return;
       aviso(context, 'El compromiso quedó guardado en la cuenta.');
     } catch (_) {
-      if (mounted) aviso(context, 'No se pudo guardar el respaldo. Revisa la conexión.');
+      if (mounted)
+        aviso(context, 'No se pudo guardar el respaldo. Revisa la conexión.');
     } finally {
       if (mounted) setState(() => _guardando = false);
     }
@@ -126,7 +135,9 @@ class _CompromisoPageState extends State<CompromisoPage> {
     if (_guardando) return;
     try {
       await imprimirCompromiso(
-        texto: _guardado?.texto.isNotEmpty == true ? _guardado!.texto : _texto(),
+        texto: _guardado?.texto.isNotEmpty == true
+            ? _guardado!.texto
+            : _texto(),
         firma: _guardado?.tieneFirma == true ? _guardado!.bytesFirma : null,
         nombre: 'compromiso-prestamo-${widget.prestamo.codigo}',
       );
@@ -201,7 +212,9 @@ class _CompromisoPageState extends State<CompromisoPage> {
                 else if (_error != null)
                   Text(_error!, style: TextStyle(color: CrediColors.vino))
                 else ...[
-                  Tarjeta(child: Text(_texto(), style: const TextStyle(height: 1.4))),
+                  Tarjeta(
+                    child: Text(_texto(), style: const TextStyle(height: 1.4)),
+                  ),
                   const SizedBox(height: 8),
                   FilledButton.icon(
                     onPressed: _guardando ? null : _imprimir,
@@ -222,7 +235,10 @@ class _CompromisoPageState extends State<CompromisoPage> {
                   ),
                   if (_guardado?.tienePdf == true) ...[
                     const SizedBox(height: 12),
-                    const Text('PDF subido', style: TextStyle(fontWeight: FontWeight.w800)),
+                    const Text(
+                      'PDF subido',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
                     const SizedBox(height: 8),
                     FotoGuardada(
                       bytes: _guardado!.bytesPdf,
@@ -232,7 +248,10 @@ class _CompromisoPageState extends State<CompromisoPage> {
                   ],
                   if (_guardado?.tieneFirma == true) ...[
                     const SizedBox(height: 12),
-                    const Text('Firma guardada', style: TextStyle(fontWeight: FontWeight.w800)),
+                    const Text(
+                      'Firma guardada',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
                     const SizedBox(height: 8),
                     FotoGuardada(
                       bytes: _guardado!.bytesFirma,
@@ -250,7 +269,10 @@ class _CompromisoPageState extends State<CompromisoPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('Firma con el dedo', style: TextStyle(fontWeight: FontWeight.w800)),
+                const Text(
+                  'Firma con el dedo',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
                 const SizedBox(height: 8),
                 _FirmaPad(controller: _firma),
                 Align(
@@ -261,9 +283,13 @@ class _CompromisoPageState extends State<CompromisoPage> {
                   ),
                 ),
                 BotonVino(
-                  texto: _guardado == null ? 'Guardar respaldo' : 'Guardar otra firma',
+                  texto: _guardado == null
+                      ? 'Guardar respaldo'
+                      : 'Guardar otra firma',
                   cargando: _guardando,
-                  onPressed: _guardando || _cargando || _error != null ? null : _guardar,
+                  onPressed: _guardando || _cargando || _error != null
+                      ? null
+                      : _guardar,
                 ),
               ],
             ),
@@ -289,12 +315,17 @@ class EstadoCompromiso extends StatelessWidget {
         final color = firmado ? CrediColors.verde : CrediColors.ambar;
         return Row(
           children: [
-            Icon(firmado ? Icons.verified_outlined : Icons.edit_note_outlined,
-                size: 20, color: color),
+            Icon(
+              firmado ? Icons.verified_outlined : Icons.edit_note_outlined,
+              size: 20,
+              color: color,
+            ),
             const SizedBox(width: 8),
-            Text(
-              firmado ? 'Compromiso firmado' : 'Compromiso sin firmar',
-              style: TextStyle(fontWeight: FontWeight.w700, color: color),
+            Expanded(
+              child: Text(
+                firmado ? 'Compromiso firmado' : 'Compromiso sin firmar',
+                style: TextStyle(fontWeight: FontWeight.w700, color: color),
+              ),
             ),
           ],
         );
@@ -337,7 +368,9 @@ class TarjetaCompromiso extends StatelessWidget {
               TextButton(
                 onPressed: () => Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => CompromisoPage(prestamo: prestamo)),
+                  MaterialPageRoute(
+                    builder: (_) => CompromisoPage(prestamo: prestamo),
+                  ),
                 ),
                 child: Text(firmado ? 'Ver' : 'Firmar'),
               ),
@@ -400,9 +433,9 @@ class _FirmaPadController extends ChangeNotifier {
       canvas.drawPath(camino, lapiz);
     }
     final imagen = await recorder.endRecording().toImage(
-          (_tamano.width * escala).ceil(),
-          (_tamano.height * escala).ceil(),
-        );
+      (_tamano.width * escala).ceil(),
+      (_tamano.height * escala).ceil(),
+    );
     final datos = await imagen.toByteData(format: ui.ImageByteFormat.png);
     return datos?.buffer.asUint8List();
   }

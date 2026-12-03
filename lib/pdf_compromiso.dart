@@ -12,8 +12,12 @@ Future<Uint8List> pdfDeCompromiso({
   Uint8List? firma,
   String titulo = 'Compromiso de pago',
 }) async {
-  final normal = pw.Font.ttf(await rootBundle.load('assets/fonts/Inter-Regular.ttf'));
-  final negrita = pw.Font.ttf(await rootBundle.load('assets/fonts/Inter-Bold.ttf'));
+  final normal = pw.Font.ttf(
+    await rootBundle.load('assets/fonts/Inter-Regular.ttf'),
+  );
+  final negrita = pw.Font.ttf(
+    await rootBundle.load('assets/fonts/Inter-Bold.ttf'),
+  );
   final doc = pw.Document(title: titulo, author: 'CrediAPP');
   final lineas = texto.trim().split('\n');
   final primera = lineas.isEmpty ? titulo : lineas.first;
@@ -27,7 +31,10 @@ Future<Uint8List> pdfDeCompromiso({
       build: (contexto) => [
         pw.Text(primera, style: pw.TextStyle(font: negrita, fontSize: 20)),
         pw.SizedBox(height: 14),
-        pw.Text(cuerpo, style: const pw.TextStyle(fontSize: 11.5, lineSpacing: 4)),
+        pw.Text(
+          cuerpo,
+          style: const pw.TextStyle(fontSize: 11.5, lineSpacing: 4),
+        ),
         pw.SizedBox(height: 44),
         pw.Row(
           mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
@@ -57,7 +64,10 @@ pw.Widget _bloqueFirma(String rotulo, {Uint8List? imagen}) {
         ),
         pw.Container(height: 1, color: PdfColors.grey700),
         pw.SizedBox(height: 4),
-        pw.Text(rotulo, style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
+        pw.Text(
+          rotulo,
+          style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700),
+        ),
       ],
     ),
   );

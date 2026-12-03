@@ -5,9 +5,11 @@ const double recargoPorSemana = 10;
 
 int semanasDeAtraso(DateTime vence, DateTime pago) {
   if (!pago.isAfter(vence)) return 0;
-  final dias = DateTime(pago.year, pago.month, pago.day)
-      .difference(DateTime(vence.year, vence.month, vence.day))
-      .inDays;
+  final dias = DateTime(
+    pago.year,
+    pago.month,
+    pago.day,
+  ).difference(DateTime(vence.year, vence.month, vence.day)).inDays;
   if (dias <= 0) return 1;
   final semanas = dias ~/ 7;
   if (semanas == 0) return 1;
@@ -28,7 +30,8 @@ DateTime momentoDelCobro({
   final diaVence = DateTime(vence.year, vence.month, vence.day);
   final hoy = DateTime(ahora.year, ahora.month, ahora.day);
   if (dia.isAtSameMomentAs(hoy)) return ahora;
-  if (dia.isAfter(diaVence)) return DateTime(dia.year, dia.month, dia.day, 23, 59);
+  if (dia.isAfter(diaVence))
+    return DateTime(dia.year, dia.month, dia.day, 23, 59);
   return vence;
 }
 
@@ -61,13 +64,32 @@ bool prestamoVigente(Prestamo p) =>
 
 /// Préstamos vigentes del cliente, del primero que se le dio al último.
 /// La lista de la app viene del más nuevo al más viejo, por eso se invierte.
-List<Prestamo> prestamosVigentesDe(Iterable<Prestamo> prestamos, String clienteId) =>
-    prestamos.where((p) => p.clienteId == clienteId && prestamoVigente(p)).toList().reversed.toList();
+List<Prestamo> prestamosVigentesDe(
+  Iterable<Prestamo> prestamos,
+  String clienteId,
+) => prestamos
+    .where((p) => p.clienteId == clienteId && prestamoVigente(p))
+    .toList()
+    .reversed
+    .toList();
 
 /// 1 para el primero, 2 para el segundo. 0 si ya no está vigente.
 int ordenDelPrestamo(Iterable<Prestamo> prestamos, Prestamo prestamo) {
-  final i = prestamosVigentesDe(prestamos, prestamo.clienteId).indexOf(prestamo);
+  final i = prestamosVigentesDe(
+    prestamos,
+    prestamo.clienteId,
+  ).indexOf(prestamo);
   return i < 0 ? 0 : i + 1;
+}
+
+/// Mensaje si el administrador todavía no verificó el documento del cliente.
+/// null si ya está verificado.
+String? errorVerificacionCliente(String verificacion) {
+  if (verificacion == 'verificado') return null;
+  if (verificacion == 'rechazado') {
+    return 'El administrador rechazó el documento de este cliente. No se le puede dar un préstamo.';
+  }
+  return 'Este cliente todavía no está verificado. El administrador debe revisar su documento antes de darle un préstamo.';
 }
 
 /// Mensaje si ya no se le puede dar otro préstamo; null si puede.

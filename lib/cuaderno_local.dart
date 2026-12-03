@@ -37,7 +37,8 @@ class AnotacionPendiente {
 
   Map<String, dynamic> toJson() => {'tipo': tipo, 'datos': datos};
 
-  factory AnotacionPendiente.fromJson(Map<String, dynamic> json) => AnotacionPendiente(
+  factory AnotacionPendiente.fromJson(Map<String, dynamic> json) =>
+      AnotacionPendiente(
         tipo: (json['tipo'] ?? '').toString(),
         datos: json['datos'] is Map
             ? Map<String, dynamic>.from(json['datos'] as Map)
@@ -164,7 +165,10 @@ Future<void> borrarCopiaLocal(String usuarioId) async {
   await prefs.remove('$_cola$usuarioId');
 }
 
-Future<void> _guardarPendientes(String usuarioId, List<AnotacionPendiente> lista) async {
+Future<void> _guardarPendientes(
+  String usuarioId,
+  List<AnotacionPendiente> lista,
+) async {
   final prefs = await SharedPreferences.getInstance();
   await prefs.setString(
     '$_cola$usuarioId',
@@ -173,68 +177,80 @@ Future<void> _guardarPendientes(String usuarioId, List<AnotacionPendiente> lista
 }
 
 Map<String, dynamic> _snapshot() => {
-      'clientes': store.clientes
-          .map((c) => {
-                'id': c.id,
-                'nombre': c.nombre,
-                'dni': c.dni,
-                'telefono': c.telefono,
-                'direccion': c.direccion,
-              })
-          .toList(),
-      'prestamos': store.prestamos
-          .map((p) => {
-                'id': p.id,
-                'codigo': p.codigo,
-                'clienteId': p.clienteId,
-                'monto': p.monto,
-                'tasa': p.tasa,
-                'frecuencia': p.frecuencia,
-                'fecha': p.fecha,
-                'estado': p.estado.name,
-                'observaciones': p.observaciones,
-                'cuotas': p.cuotas
-                    .map((c) => {
-                          'id': c.id,
-                          'numero': c.numero,
-                          'fecha': c.fecha,
-                          'monto': c.monto,
-                          'montoPagado': c.montoPagado,
-                          'estado': c.estado.name,
-                        })
-                    .toList(),
-              })
-          .toList(),
-      'pagos': store.pagos
-          .map((p) => {
-                'clienteNombre': p.clienteNombre,
-                'detalle': p.detalle,
-                'fecha': p.fecha,
-                'monto': p.monto,
-                'prestamoId': p.prestamoId,
-                'cuotaNumero': p.cuotaNumero,
-              })
-          .toList(),
-      'recordatorios': store.recordatorios
-          .map((r) => {
-                'id': r.id,
-                'prestamoId': r.prestamoId,
-                'titulo': r.titulo,
-                'motivo': r.motivo,
-                'fecha': r.fecha,
-                'hora': r.hora,
-                'cumplido': r.cumplido,
-              })
-          .toList(),
-      'avisos': store.avisos
-          .map((a) => {
-                'tipo': a.tipo.name,
-                'texto': a.texto,
-                'fecha': a.fecha,
-                'leido': a.leido,
-              })
-          .toList(),
-    };
+  'clientes': store.clientes
+      .map(
+        (c) => {
+          'id': c.id,
+          'nombre': c.nombre,
+          'dni': c.dni,
+          'telefono': c.telefono,
+          'direccion': c.direccion,
+        },
+      )
+      .toList(),
+  'prestamos': store.prestamos
+      .map(
+        (p) => {
+          'id': p.id,
+          'codigo': p.codigo,
+          'clienteId': p.clienteId,
+          'monto': p.monto,
+          'tasa': p.tasa,
+          'frecuencia': p.frecuencia,
+          'fecha': p.fecha,
+          'estado': p.estado.name,
+          'observaciones': p.observaciones,
+          'cuotas': p.cuotas
+              .map(
+                (c) => {
+                  'id': c.id,
+                  'numero': c.numero,
+                  'fecha': c.fecha,
+                  'monto': c.monto,
+                  'montoPagado': c.montoPagado,
+                  'estado': c.estado.name,
+                },
+              )
+              .toList(),
+        },
+      )
+      .toList(),
+  'pagos': store.pagos
+      .map(
+        (p) => {
+          'clienteNombre': p.clienteNombre,
+          'detalle': p.detalle,
+          'fecha': p.fecha,
+          'monto': p.monto,
+          'prestamoId': p.prestamoId,
+          'cuotaNumero': p.cuotaNumero,
+        },
+      )
+      .toList(),
+  'recordatorios': store.recordatorios
+      .map(
+        (r) => {
+          'id': r.id,
+          'prestamoId': r.prestamoId,
+          'titulo': r.titulo,
+          'motivo': r.motivo,
+          'fecha': r.fecha,
+          'hora': r.hora,
+          'cumplido': r.cumplido,
+        },
+      )
+      .toList(),
+  'avisos': store.avisos
+      .map(
+        (a) => {
+          'tipo': a.tipo.name,
+          'texto': a.texto,
+          'fecha': a.fecha,
+          'leido': a.leido,
+        },
+      )
+      .toList(),
+};
 
 void _volcar(Map<String, dynamic> mapa) {
   EstadoPrestamo estadoPrestamo(Object? valor) {
@@ -260,19 +276,23 @@ void _volcar(Map<String, dynamic> mapa) {
 
   final clientes = (mapa['clientes'] as List? ?? const [])
       .whereType<Map>()
-      .map((f) => Cliente(
-            id: (f['id'] ?? '').toString(),
-            nombre: (f['nombre'] ?? '').toString(),
-            dni: (f['dni'] ?? '').toString(),
-            telefono: (f['telefono'] ?? '').toString(),
-            direccion: (f['direccion'] ?? '').toString(),
-          ))
+      .map(
+        (f) => Cliente(
+          id: (f['id'] ?? '').toString(),
+          nombre: (f['nombre'] ?? '').toString(),
+          dni: (f['dni'] ?? '').toString(),
+          telefono: (f['telefono'] ?? '').toString(),
+          direccion: (f['direccion'] ?? '').toString(),
+        ),
+      )
       .toList();
 
   final prestamos = (mapa['prestamos'] as List? ?? const [])
       .whereType<Map>()
       .map((f) {
-        final cuotas = (f['cuotas'] as List? ?? const []).whereType<Map>().map((c) {
+        final cuotas = (f['cuotas'] as List? ?? const []).whereType<Map>().map((
+          c,
+        ) {
           return Cuota(
             id: c['id']?.toString(),
             numero: (c['numero'] as num?)?.toInt() ?? 1,
@@ -313,18 +333,22 @@ void _volcar(Map<String, dynamic> mapa) {
 
   final recordatorios = (mapa['recordatorios'] as List? ?? const [])
       .whereType<Map>()
-      .map((f) => Recordatorio(
-            id: f['id']?.toString(),
-            prestamoId: f['prestamoId']?.toString(),
-            titulo: (f['titulo'] ?? '').toString(),
-            motivo: (f['motivo'] ?? '').toString(),
-            fecha: (f['fecha'] ?? '').toString(),
-            hora: (f['hora'] ?? '').toString(),
-            cumplido: f['cumplido'] == true,
-          ))
+      .map(
+        (f) => Recordatorio(
+          id: f['id']?.toString(),
+          prestamoId: f['prestamoId']?.toString(),
+          titulo: (f['titulo'] ?? '').toString(),
+          motivo: (f['motivo'] ?? '').toString(),
+          fecha: (f['fecha'] ?? '').toString(),
+          hora: (f['hora'] ?? '').toString(),
+          cumplido: f['cumplido'] == true,
+        ),
+      )
       .toList();
 
-  final avisos = (mapa['avisos'] as List? ?? const []).whereType<Map>().map((f) {
+  final avisos = (mapa['avisos'] as List? ?? const []).whereType<Map>().map((
+    f,
+  ) {
     return Aviso(
       tipo: tipoAviso(f['tipo']),
       texto: (f['texto'] ?? '').toString(),

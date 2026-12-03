@@ -5,6 +5,7 @@ bool get receptorRecuperacionListo => false;
 
 String? motivoFalloRecuperacion;
 
-Future<bool> iniciarReceptorRecuperacion({bool esperarCorreo = false}) async => false;
+Future<bool> iniciarReceptorRecuperacion({bool esperarCorreo = false}) async =>
+    false;
 
 Future<void> soltarRecuperacion() async {}

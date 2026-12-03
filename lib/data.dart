@@ -1,11 +1,6 @@
 import 'package:flutter/material.dart';
 
-enum EstadoPrestamo {
-  activo,
-  atrasado,
-  cancelado,
-  finalizado,
-}
+enum EstadoPrestamo { activo, atrasado, cancelado, finalizado }
 
 enum EstadoCuota { pendiente, pagada, vencida }
 
@@ -32,6 +27,7 @@ class Cliente {
     required this.dni,
     required this.telefono,
     required this.direccion,
+    this.verificacion = 'verificado',
   });
 
   final String id;
@@ -39,6 +35,10 @@ class Cliente {
   final String dni;
   String telefono;
   String direccion;
+
+  /// Revisión del documento hecha por el administrador:
+  /// 'pendiente', 'verificado' o 'rechazado'. Sin esa revisión no se da préstamo.
+  String verificacion;
 
   String get iniciales {
     final texto = nombre.trim();
@@ -65,15 +65,15 @@ class Cuota {
     this.montoPagado = 0,
   });
 
- final String? id;
-final int numero;
-final String fecha;
-double monto;
-double montoPagado;
-EstadoCuota estado;
+  final String? id;
+  final int numero;
+  final String fecha;
+  double monto;
+  double montoPagado;
+  EstadoCuota estado;
 
-double get saldoPendiente =>
-    (monto - montoPagado).clamp(0.0, monto).toDouble();
+  double get saldoPendiente =>
+      (monto - montoPagado).clamp(0.0, monto).toDouble();
 }
 
 class Prestamo {
@@ -108,8 +108,9 @@ class Prestamo {
 
 /// La cuota que toca anotar: la de menor número que todavía tiene saldo.
 Cuota? cuotaEnTurno(Prestamo prestamo) {
-  final pendientes = prestamo.cuotas.where((c) => c.saldoPendiente > 0.001).toList()
-    ..sort((a, b) => a.numero.compareTo(b.numero));
+  final pendientes =
+      prestamo.cuotas.where((c) => c.saldoPendiente > 0.001).toList()
+        ..sort((a, b) => a.numero.compareTo(b.numero));
   if (pendientes.isEmpty) return null;
   return pendientes.first;
 }
@@ -127,7 +128,9 @@ class VencimientoPrestamo {
   final bool vencido;
 }
 
-List<VencimientoPrestamo> vencimientosPorPrestamo(Iterable<Prestamo> prestamos) {
+List<VencimientoPrestamo> vencimientosPorPrestamo(
+  Iterable<Prestamo> prestamos,
+) {
   final ahora = DateTime.now();
   final lista = <VencimientoPrestamo>[];
   for (final prestamo in prestamos) {
@@ -138,9 +141,12 @@ List<VencimientoPrestamo> vencimientosPorPrestamo(Iterable<Prestamo> prestamos) 
     final cuota = cuotaEnTurno(prestamo);
     if (cuota == null) continue;
     final fecha = parseFecha(cuota.fecha);
-    final vencido = cuota.estado == EstadoCuota.vencida ||
+    final vencido =
+        cuota.estado == EstadoCuota.vencida ||
         (fecha != null && fecha.isBefore(ahora));
-    lista.add(VencimientoPrestamo(prestamo: prestamo, cuota: cuota, vencido: vencido));
+    lista.add(
+      VencimientoPrestamo(prestamo: prestamo, cuota: cuota, vencido: vencido),
+    );
   }
   lista.sort((a, b) {
     final fa = parseFecha(a.cuota.fecha) ?? DateTime(2100);
@@ -591,15 +597,17 @@ class AppStore extends ChangeNotifier {
     List<Cuota>? cuotasGeneradas,
   }) {
     final cuota = (monto * (1 + tasa / 100)) / nCuotas;
-    final cuotas = cuotasGeneradas ?? List.generate(
-      nCuotas,
-      (i) => Cuota(
-        numero: i + 1,
-        fecha: 'C${i + 1}',
-        monto: double.parse(cuota.toStringAsFixed(2)),
-        estado: EstadoCuota.pendiente,
-      ),
-    );
+    final cuotas =
+        cuotasGeneradas ??
+        List.generate(
+          nCuotas,
+          (i) => Cuota(
+            numero: i + 1,
+            fecha: 'C${i + 1}',
+            monto: double.parse(cuota.toStringAsFixed(2)),
+            estado: EstadoCuota.pendiente,
+          ),
+        );
     final p = Prestamo(
       id: id ?? 'p${prestamos.length + 1}',
       codigo: codigo ?? (700 + prestamos.length).toString().padLeft(4, '0'),
@@ -617,7 +625,9 @@ class AppStore extends ChangeNotifier {
   }
 
   void aplicarAbono(Cuota cuota, double monto) {
-    cuota.montoPagado = (cuota.montoPagado + monto).clamp(0.0, cuota.monto).toDouble();
+    cuota.montoPagado = (cuota.montoPagado + monto)
+        .clamp(0.0, cuota.monto)
+        .toDouble();
     if (cuota.saldoPendiente <= 0.001) cuota.estado = EstadoCuota.pagada;
     notifyListeners();
   }
@@ -689,8 +699,8 @@ class AppStore extends ChangeNotifier {
   }
 
   void notificarCambios() {
-  notifyListeners();
-}
+    notifyListeners();
+  }
 }
 
 String soles(num valor) {
@@ -745,6 +755,7 @@ String etiquetaEstado(EstadoPrestamo e) {
       return 'FINALIZADO';
   }
 }
+
 String? vNombre(String? v) {
   final nombre = (v ?? '').trim();
 

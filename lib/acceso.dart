@@ -3,6 +3,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'admin_data.dart';
 import 'admin_screens.dart';
+import 'data.dart';
+import 'ficha.dart';
 import 'screens.dart';
 import 'supabase_auth_service.dart';
 import 'theme.dart';
@@ -30,10 +32,15 @@ Future<Acceso> verificarAcceso() async {
     final estado = (await db.rpc('mi_estado_cuenta'))?.toString();
     if (estado == 'suspendido') return Acceso.suspendido;
     if (estado == 'pendiente') {
-      await db.rpc('registrar_ficha_prestamista', params: {
-        'p_nombre': usuario?.userMetadata?['nombre']?.toString() ?? '',
-        'p_telefono': usuario?.userMetadata?['telefono']?.toString() ?? '',
-      });
+      await db.rpc(
+        'registrar_ficha_prestamista',
+        params: {
+          'p_nombre': usuario?.userMetadata?['nombre']?.toString() ?? '',
+          'p_telefono': usuario?.userMetadata?['telefono']?.toString() ?? '',
+        },
+      );
+    } else {
+      await _copiarDatosDelAdministrador(db);
     }
   } on PostgrestException catch (e) {
     if (e.message.toLowerCase().contains('suspendida')) {
@@ -45,6 +52,26 @@ Future<Acceso> verificarAcceso() async {
     debugPrint('No se pudo verificar el estado de la cuenta: $e');
   }
   return Acceso.prestamista;
+}
+
+/// Si el administrador cambió el nombre o el teléfono de esta cuenta (por
+/// ejemplo al pasarla a otra persona), se copian al teléfono para que la app
+/// y los mensajes de cobro muestren los datos nuevos.
+Future<void> _copiarDatosDelAdministrador(SupabaseClient db) async {
+  try {
+    final datos = datosParaCopiar(leerFicha(await db.rpc('mi_ficha')));
+    if (datos == null) return;
+    await db.auth.updateUser(
+      UserAttributes(
+        data: {'nombre': datos.nombre, 'telefono': datos.telefono},
+      ),
+    );
+    store.actualizarPerfil(nombre: datos.nombre, telefono: datos.telefono);
+    await db.rpc('ficha_sincronizada');
+  } catch (e) {
+    // Si el SQL todavía no está en Supabase, la app sigue como antes.
+    debugPrint('No se pudieron copiar los datos de la cuenta: $e');
+  }
 }
 
 class PuertaSesion extends StatefulWidget {
@@ -121,8 +148,11 @@ class _CuentaSuspendidaPageState extends State<CuentaSuspendidaPage> {
               CircleAvatar(
                 radius: 40,
                 backgroundColor: CrediColors.ambarSuave,
-                child: Icon(Icons.pause_circle_outline,
-                    color: CrediColors.ambar, size: 44),
+                child: Icon(
+                  Icons.pause_circle_outline,
+                  color: CrediColors.ambar,
+                  size: 44,
+                ),
               ),
               const SizedBox(height: 18),
               const Text(

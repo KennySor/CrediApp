@@ -32,7 +32,9 @@ class ClienteService {
   final ClienteRepository _repo;
 
   bool camposObligatoriosOk(String nombre, String dni, String telefono) =>
-      nombre.trim().isNotEmpty && dni.trim().isNotEmpty && telefono.trim().isNotEmpty;
+      nombre.trim().isNotEmpty &&
+      dni.trim().isNotEmpty &&
+      telefono.trim().isNotEmpty;
 
   Future<Resultado<ClienteTdd>> registrar({
     required String nombre,
@@ -41,23 +43,31 @@ class ClienteService {
     required String direccion,
   }) async {
     if (!camposObligatoriosOk(nombre, dni, telefono)) {
-      return const Resultado('CAMPOS_OBLIGATORIOS', 'Este campo es obligatorio');
+      return const Resultado(
+        'CAMPOS_OBLIGATORIOS',
+        'Este campo es obligatorio',
+      );
     }
     try {
       final dup = await _repo.buscarPorDni(dni.trim());
       if (dup != null) {
         return const Resultado('CLIENTE_DUPLICADO', 'Cliente ya registrado');
       }
-      final c = await _repo.crear(ClienteTdd(
-        id: 'c${DateTime.now().millisecondsSinceEpoch}',
-        nombre: nombre.trim(),
-        dni: dni.trim(),
-        telefono: telefono.trim(),
-        direccion: direccion.trim(),
-      ));
+      final c = await _repo.crear(
+        ClienteTdd(
+          id: 'c${DateTime.now().millisecondsSinceEpoch}',
+          nombre: nombre.trim(),
+          dni: dni.trim(),
+          telefono: telefono.trim(),
+          direccion: direccion.trim(),
+        ),
+      );
       return Resultado('OK', 'Cliente registrado', dato: c, ok: true);
     } on ConexionException {
-      return const Resultado('ERROR_INTERNO', 'Error de base de datos al guardar el cliente');
+      return const Resultado(
+        'ERROR_INTERNO',
+        'Error de base de datos al guardar el cliente',
+      );
     }
   }
 
@@ -86,25 +96,37 @@ class ClienteService {
     required String direccion,
   }) async {
     if (telefono.trim().isEmpty) {
-      return const Resultado('CAMPOS_OBLIGATORIOS', 'Este campo es obligatorio');
+      return const Resultado(
+        'CAMPOS_OBLIGATORIOS',
+        'Este campo es obligatorio',
+      );
     }
     try {
       final c = await _repo.buscarPorId(id);
       if (c == null || c.eliminado) {
-        return const Resultado('CLIENTE_ELIMINADO', 'Cliente eliminado por otro usuario');
+        return const Resultado(
+          'CLIENTE_ELIMINADO',
+          'Cliente eliminado por otro usuario',
+        );
       }
       c.telefono = telefono.trim();
       c.direccion = direccion.trim();
       await _repo.actualizar(c);
       return Resultado('OK', 'Cliente actualizado', dato: c, ok: true);
     } on ConexionException {
-      return const Resultado('ERROR_INTERNO', 'Conflicto de versión simultáneo');
+      return const Resultado(
+        'ERROR_INTERNO',
+        'Conflicto de versión simultáneo',
+      );
     }
   }
 
   Future<Resultado<ClienteTdd>> buscarUno(String criterio) async {
     if (criterio.trim().isEmpty || criterio.trim().length < 2) {
-      return const Resultado('FORMATO_INVALIDO', 'Criterio de búsqueda con formato inválido');
+      return const Resultado(
+        'FORMATO_INVALIDO',
+        'Criterio de búsqueda con formato inválido',
+      );
     }
     try {
       final lista = await _repo.buscar(criterio.trim());

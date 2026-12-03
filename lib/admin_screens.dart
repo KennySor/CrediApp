@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -6,12 +8,15 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'admin_data.dart';
 import 'avisos_telefono.dart';
 import 'contacto.dart';
+import 'documentos_cliente.dart';
 import 'data.dart';
 import 'recargo.dart';
 import 'screens.dart';
+import 'visor_foto.dart';
 import 'seguridad.dart';
 import 'supabase_auth_service.dart';
 import 'theme.dart';
+import 'validaciones.dart';
 import 'widgets.dart';
 
 // ===========================================================================
@@ -169,12 +174,17 @@ class _Kpi extends StatelessWidget {
             child: Text(
               valor,
               style: TextStyle(
-                  fontSize: 22, fontWeight: FontWeight.w800, color: color),
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
             ),
           ),
           SizedBox(height: 2),
-          Text(etiqueta,
-              style: TextStyle(color: CrediColors.muted, fontSize: 12.5)),
+          Text(
+            etiqueta,
+            style: TextStyle(color: CrediColors.muted, fontSize: 12.5),
+          ),
         ],
       ),
     );
@@ -197,8 +207,7 @@ class _Atajo extends StatelessWidget {
           Icon(icono, color: CrediColors.vino),
           SizedBox(width: 10),
           Expanded(
-            child: Text(texto,
-                style: TextStyle(fontWeight: FontWeight.w700)),
+            child: Text(texto, style: TextStyle(fontWeight: FontWeight.w700)),
           ),
         ],
       ),
@@ -220,9 +229,10 @@ class _Titulo extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Text(texto,
-                style:
-                    TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+            child: Text(
+              texto,
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+            ),
           ),
           if (accion != null)
             TextButton(onPressed: onAccion, child: Text(accion!)),
@@ -263,12 +273,16 @@ class _Aviso extends StatelessWidget {
             Icon(icono, color: color),
             SizedBox(width: 10),
             Expanded(
-              child: Text(texto,
-                  style: TextStyle(color: color, fontWeight: FontWeight.w600)),
+              child: Text(
+                texto,
+                style: TextStyle(color: color, fontWeight: FontWeight.w600),
+              ),
             ),
             if (accion != null)
-              Text(accion!,
-                  style: TextStyle(color: color, fontWeight: FontWeight.w800))
+              Text(
+                accion!,
+                style: TextStyle(color: color, fontWeight: FontWeight.w800),
+              )
             else if (onTap != null)
               Icon(Icons.chevron_right, color: color),
           ],
@@ -332,16 +346,17 @@ class _FilaPrestamista extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(p.nombre,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontWeight: FontWeight.w700)),
+                  Text(
+                    p.nombre,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
                   Text(
                     '${p.clientes} clientes · ${p.prestamosActivos} préstamos activos',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style:
-                        TextStyle(color: CrediColors.muted, fontSize: 12),
+                    style: TextStyle(color: CrediColors.muted, fontSize: 12),
                   ),
                 ],
               ),
@@ -372,7 +387,9 @@ class _FilaActividad extends StatelessWidget {
               radius: 18,
               backgroundColor: CrediColors.rosaSuave,
               child: Icon(
-                seguridad ? Icons.shield_outlined : Icons.manage_accounts_outlined,
+                seguridad
+                    ? Icons.shield_outlined
+                    : Icons.manage_accounts_outlined,
                 size: 18,
                 color: CrediColors.vino,
               ),
@@ -382,12 +399,12 @@ class _FilaActividad extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(a.accion,
-                      style: TextStyle(fontWeight: FontWeight.w700)),
+                  Text(a.accion, style: TextStyle(fontWeight: FontWeight.w700)),
                   SizedBox(height: 2),
-                  Text('${a.fecha} · ${a.hora}',
-                      style: TextStyle(
-                          color: CrediColors.muted, fontSize: 12)),
+                  Text(
+                    '${a.fecha} · ${a.hora}',
+                    style: TextStyle(color: CrediColors.muted, fontSize: 12),
+                  ),
                 ],
               ),
             ),
@@ -429,11 +446,17 @@ class AdminPanelPage extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Panel de control',
-                          style: TextStyle(
-                              fontSize: 26, fontWeight: FontWeight.w800)),
-                      Text('Vista general de los prestamistas',
-                          style: TextStyle(color: CrediColors.muted)),
+                      Text(
+                        'Panel de control',
+                        style: TextStyle(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        'Vista general de los prestamistas',
+                        style: TextStyle(color: CrediColors.muted),
+                      ),
                     ],
                   ),
                 ),
@@ -443,8 +466,10 @@ class AdminPanelPage extends StatelessWidget {
                   child: CircleAvatar(
                     radius: 24,
                     backgroundColor: CrediColors.vinoBoton,
-                    child:
-                        Icon(Icons.admin_panel_settings, color: Colors.white),
+                    child: Icon(
+                      Icons.admin_panel_settings,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
               ],
@@ -452,13 +477,9 @@ class AdminPanelPage extends StatelessWidget {
             SizedBox(height: 16),
             ?estado,
             if (estado == null) ...[
-              GridView.count(
-                crossAxisCount: 2,
-                shrinkWrap: true,
-                physics: NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: 1.35,
+              CuadriculaAdaptable(
+                proporcion: 1.35,
+                altoMinimo: 110,
                 children: [
                   _Kpi(
                     icono: Icons.badge_outlined,
@@ -482,25 +503,26 @@ class AdminPanelPage extends StatelessWidget {
                     icono: Icons.warning_amber_rounded,
                     valor: '${s.cuotasVencidas}',
                     etiqueta: 'Cuotas vencidas',
-                    colorValor: s.cuotasVencidas > 0 ? _rojo : CrediColors.verde,
+                    colorValor: s.cuotasVencidas > 0
+                        ? _rojo
+                        : CrediColors.verde,
                     onTap: () => onIr(3),
                   ),
                 ],
               ),
               _Titulo('Ir a'),
-              GridView.count(
-                crossAxisCount: 2,
-                shrinkWrap: true,
-                physics: NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: 2.4,
+              CuadriculaAdaptable(
+                proporcion: 2.4,
+                altoMinimo: 56,
                 children: [
                   _Atajo(Icons.badge_outlined, 'Prestamistas', () => onIr(1)),
                   _Atajo(Icons.people_outline, 'Clientes', () => onIr(2)),
                   _Atajo(Icons.bar_chart_outlined, 'Reportes', () => onIr(3)),
-                  _Atajo(Icons.history, 'Actividad',
-                      () => abrirActividad(context)),
+                  _Atajo(
+                    Icons.history,
+                    'Actividad',
+                    () => abrirActividad(context),
+                  ),
                 ],
               ),
               if (suspendidos > 0 || conSegundo > 0) ...[
@@ -526,17 +548,24 @@ class AdminPanelPage extends StatelessWidget {
                     onTap: () => onIr(2),
                   ),
               ],
-              _Titulo('Prestamistas con cuotas vencidas',
-                  accion: 'Ver todos', onAccion: () => onIr(1)),
+              _Titulo(
+                'Prestamistas con cuotas vencidas',
+                accion: 'Ver todos',
+                onAccion: () => onIr(1),
+              ),
               if (vencidas.isEmpty)
                 Padding(
                   padding: EdgeInsets.symmetric(vertical: 16),
                   child: Center(
-                    child: Text('Ningún prestamista tiene cuotas vencidas',
-                        style: TextStyle(color: CrediColors.muted)),
+                    child: Text(
+                      'Ningún prestamista tiene cuotas vencidas',
+                      style: TextStyle(color: CrediColors.muted),
+                    ),
                   ),
                 ),
-              ...vencidas.take(3).map(
+              ...vencidas
+                  .take(3)
+                  .map(
                     (p) => _FilaPrestamista(
                       p: p,
                       extra: Text(
@@ -544,14 +573,19 @@ class AdminPanelPage extends StatelessWidget {
                             ? '1 vencida'
                             : '${p.cuotasVencidas} vencidas',
                         style: TextStyle(
-                            color: _rojo, fontWeight: FontWeight.w800),
+                          color: _rojo,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
                   ),
             ],
             if (s.actividad.isNotEmpty) ...[
-              _Titulo('Tus últimas acciones',
-                  accion: 'Ver todo', onAccion: () => abrirActividad(context)),
+              _Titulo(
+                'Tus últimas acciones',
+                accion: 'Ver todo',
+                onAccion: () => abrirActividad(context),
+              ),
               ...s.actividad.take(3).map((a) => _FilaActividad(a: a)),
             ],
           ],
@@ -595,8 +629,10 @@ class _AdminUsuariosPageState extends State<AdminUsuariosPage> {
           padding: EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
             Center(
-              child: Text('Prestamistas',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+              child: Text(
+                'Prestamistas',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+              ),
             ),
             SizedBox(height: 12),
             TextField(
@@ -639,15 +675,19 @@ class _AdminUsuariosPageState extends State<AdminUsuariosPage> {
                     ? '1 prestamista'
                     : '${lista.length} prestamistas',
                 style: TextStyle(
-                    color: CrediColors.muted, fontWeight: FontWeight.w600),
+                  color: CrediColors.muted,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
               SizedBox(height: 8),
               if (lista.isEmpty)
                 Padding(
                   padding: EdgeInsets.symmetric(vertical: 24),
                   child: Center(
-                    child: Text('Nadie coincide con la búsqueda',
-                        style: TextStyle(color: CrediColors.muted)),
+                    child: Text(
+                      'Nadie coincide con la búsqueda',
+                      style: TextStyle(color: CrediColors.muted),
+                    ),
                   ),
                 ),
               ...lista.map((p) => _FilaPrestamista(p: p)),
@@ -696,24 +736,47 @@ class _FilaCliente extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(c.nombre,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontWeight: FontWeight.w700)),
-                  Text(detalle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: CrediColors.muted, fontSize: 12)),
+                  Text(
+                    c.nombre,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    detalle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: CrediColors.muted, fontSize: 12),
+                  ),
                   if (c.enSegundoPrestamo)
                     Padding(
                       padding: EdgeInsets.only(top: 2),
-                      child: Text('Va por su 2.º préstamo · ver observación',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              color: _ambar,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700)),
+                      child: Text(
+                        'Va por su 2.º préstamo · ver observación',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: _ambar,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  if (!c.docVerificado)
+                    Padding(
+                      padding: EdgeInsets.only(top: 2),
+                      child: Text(
+                        c.docRechazado
+                            ? 'Documento rechazado'
+                            : 'Documento sin revisar',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: c.docRechazado ? _rojo : _ambar,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
                 ],
               ),
@@ -722,22 +785,30 @@ class _FilaCliente extends StatelessWidget {
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text(soles(c.saldo),
-                    style: TextStyle(fontWeight: FontWeight.w800)),
+                Text(
+                  soles(c.saldo),
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
                 if (c.cuotasVencidas > 0)
                   Text(
                     c.cuotasVencidas == 1
                         ? '1 vencida'
                         : '${c.cuotasVencidas} vencidas',
                     style: TextStyle(
-                        color: _rojo, fontSize: 12, fontWeight: FontWeight.w700),
+                      color: _rojo,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
                   )
                 else
-                  Text('Al día',
-                      style: TextStyle(
-                          color: CrediColors.verde,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700)),
+                  Text(
+                    'Al día',
+                    style: TextStyle(
+                      color: CrediColors.verde,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
               ],
             ),
             Icon(Icons.chevron_right, color: CrediColors.muted),
@@ -797,8 +868,10 @@ class _AdminClientesPageState extends State<AdminClientesPage> {
       cuerpo = Padding(
         padding: EdgeInsets.symmetric(vertical: 24),
         child: Center(
-          child: Text('Aún no hay clientes registrados',
-              style: TextStyle(color: CrediColors.muted)),
+          child: Text(
+            'Aún no hay clientes registrados',
+            style: TextStyle(color: CrediColors.muted),
+          ),
         ),
       );
     } else {
@@ -808,15 +881,19 @@ class _AdminClientesPageState extends State<AdminClientesPage> {
           Text(
             lista.length == 1 ? '1 cliente' : '${lista.length} clientes',
             style: TextStyle(
-                color: CrediColors.muted, fontWeight: FontWeight.w600),
+              color: CrediColors.muted,
+              fontWeight: FontWeight.w600,
+            ),
           ),
           SizedBox(height: 8),
           if (lista.isEmpty)
             Padding(
               padding: EdgeInsets.symmetric(vertical: 24),
               child: Center(
-                child: Text('Nadie coincide con la búsqueda',
-                    style: TextStyle(color: CrediColors.muted)),
+                child: Text(
+                  'Nadie coincide con la búsqueda',
+                  style: TextStyle(color: CrediColors.muted),
+                ),
               ),
             ),
           ...lista.map((c) => _FilaCliente(c: c)),
@@ -833,13 +910,17 @@ class _AdminClientesPageState extends State<AdminClientesPage> {
           padding: EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
             Center(
-              child: Text('Clientes',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+              child: Text(
+                'Clientes',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+              ),
             ),
             SizedBox(height: 4),
             Center(
-              child: Text('De todos los prestamistas',
-                  style: TextStyle(color: CrediColors.muted)),
+              child: Text(
+                'De todos los prestamistas',
+                style: TextStyle(color: CrediColors.muted),
+              ),
             ),
             SizedBox(height: 12),
             TextField(
@@ -904,8 +985,52 @@ class AdminClientePage extends StatefulWidget {
 }
 
 class _AdminClientePageState extends State<AdminClientePage> {
-  late Future<HistorialClienteAdmin> _historial =
-      adminStore.historialDe(widget.c);
+  bool _borrando = false;
+
+  Future<void> _eliminarCliente() async {
+    final c = widget.c;
+    final tieneDeudas = c.prestamos > 0;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Eliminar cliente'),
+        content: Text(
+          tieneDeudas
+              ? '${c.nombre} tiene ${c.prestamos} préstamo${c.prestamos == 1 ? '' : 's'}. Se borran también sus cuotas, pagos, comprobantes y foto del documento. No se puede deshacer.'
+              : '${c.nombre} se borra con su foto del documento. No se puede deshacer.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(d, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: _rojo),
+            onPressed: () => Navigator.pop(d, true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _borrando = true);
+    try {
+      await adminStore.eliminarCliente(c);
+      if (!mounted) return;
+      aviso(context, 'Cliente eliminado');
+      Navigator.pop(context);
+    } catch (e) {
+      if (!mounted) return;
+      aviso(context, mensajeErrorAdmin(e));
+    } finally {
+      if (mounted) setState(() => _borrando = false);
+    }
+  }
+
+  late Future<HistorialClienteAdmin> _historial = adminStore.historialDe(
+    widget.c,
+  );
+  late String _verificacion = widget.c.verificacion;
 
   ClienteAdmin get c => widget.c;
 
@@ -916,8 +1041,12 @@ class _AdminClientePageState extends State<AdminClientePage> {
     return null;
   }
 
-  Widget _dato(IconData icono, String etiqueta, String valor,
-      {bool ultimo = false}) {
+  Widget _dato(
+    IconData icono,
+    String etiqueta,
+    String valor, {
+    bool ultimo = false,
+  }) {
     return Padding(
       padding: EdgeInsets.only(bottom: ultimo ? 0 : 12),
       child: Row(
@@ -928,9 +1057,11 @@ class _AdminClientePageState extends State<AdminClientePage> {
           Text(etiqueta, style: TextStyle(color: CrediColors.muted)),
           SizedBox(width: 12),
           Expanded(
-            child: Text(valor.isEmpty ? '—' : valor,
-                textAlign: TextAlign.right,
-                style: TextStyle(fontWeight: FontWeight.w700)),
+            child: Text(
+              valor.isEmpty ? '—' : valor,
+              textAlign: TextAlign.right,
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
           ),
         ],
       ),
@@ -953,10 +1084,11 @@ class _AdminClientePageState extends State<AdminClientePage> {
         onTap: x.id.isEmpty
             ? null
             : () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => AdminCronogramaPage(prestamo: x)),
+                context,
+                MaterialPageRoute(
+                  builder: (_) => AdminCronogramaPage(prestamo: x),
                 ),
+              ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -967,15 +1099,20 @@ class _AdminClientePageState extends State<AdminClientePage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                          segundo
-                              ? '#${x.codigo} · 2.º préstamo'
-                              : x.orden == 1
-                                  ? '#${x.codigo} · 1.er préstamo'
-                                  : '#${x.codigo}',
-                          style: TextStyle(fontWeight: FontWeight.w700)),
-                      Text(fechas,
-                          style: TextStyle(
-                              color: CrediColors.muted, fontSize: 12)),
+                        segundo
+                            ? '#${x.codigo} · 2.º préstamo'
+                            : x.orden == 1
+                            ? '#${x.codigo} · 1.er préstamo'
+                            : '#${x.codigo}',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      Text(
+                        fechas,
+                        style: TextStyle(
+                          color: CrediColors.muted,
+                          fontSize: 12,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -983,8 +1120,10 @@ class _AdminClientePageState extends State<AdminClientePage> {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text(soles(x.saldo),
-                        style: TextStyle(fontWeight: FontWeight.w800)),
+                    Text(
+                      soles(x.saldo),
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
                     SizedBox(height: 2),
                     ChipEstado(texto: x.estado.toUpperCase()),
                   ],
@@ -998,7 +1137,10 @@ class _AdminClientePageState extends State<AdminClientePage> {
                 child: Text(
                   'Observación: segundo préstamo vigente de este cliente con ${c.prestamista}.',
                   style: TextStyle(
-                      color: _ambar, fontSize: 12.5, fontWeight: FontWeight.w700),
+                    color: _ambar,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ...x.observaciones.map(
@@ -1007,14 +1149,19 @@ class _AdminClientePageState extends State<AdminClientePage> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.sticky_note_2_outlined,
-                        size: 16, color: CrediColors.muted),
+                    Icon(
+                      Icons.sticky_note_2_outlined,
+                      size: 16,
+                      color: CrediColors.muted,
+                    ),
                     SizedBox(width: 6),
                     Expanded(
                       child: Text(
                         '${c.prestamista}: ${o.texto}${o.fecha.isEmpty ? '' : ' (${o.fecha})'}',
                         style: TextStyle(
-                            color: CrediColors.muted, fontSize: 12.5),
+                          color: CrediColors.muted,
+                          fontSize: 12.5,
+                        ),
                       ),
                     ),
                   ],
@@ -1036,27 +1183,30 @@ class _AdminClientePageState extends State<AdminClientePage> {
             CircleAvatar(
               radius: 18,
               backgroundColor: CrediColors.verdeSuave,
-              child: Icon(Icons.payments_outlined,
-                  size: 18, color: CrediColors.verde),
+              child: Icon(
+                Icons.payments_outlined,
+                size: 18,
+                color: CrediColors.verde,
+              ),
             ),
             SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Cuota ${g.cuota} · préstamo #${g.codigo}',
-                      style: TextStyle(fontWeight: FontWeight.w700)),
+                  Text(
+                    'Cuota ${g.cuota} · préstamo #${g.codigo}',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
                   Text(
                     '${g.fecha} · cobrado por ${c.prestamista}${g.observacion.isEmpty ? '' : ' · ${g.observacion}'}',
-                    style:
-                        TextStyle(color: CrediColors.muted, fontSize: 12),
+                    style: TextStyle(color: CrediColors.muted, fontSize: 12),
                   ),
                 ],
               ),
             ),
             SizedBox(width: 8),
-            Text(soles(g.monto),
-                style: TextStyle(fontWeight: FontWeight.w800)),
+            Text(soles(g.monto), style: TextStyle(fontWeight: FontWeight.w800)),
           ],
         ),
       ),
@@ -1081,9 +1231,11 @@ class _AdminClientePageState extends State<AdminClientePage> {
             Center(child: AvatarIni(texto: c.iniciales, radio: 36)),
             SizedBox(height: 10),
             Center(
-              child: Text(c.nombre,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              child: Text(
+                c.nombre,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              ),
             ),
             SizedBox(height: 16),
             if (c.enSegundoPrestamo)
@@ -1100,8 +1252,12 @@ class _AdminClientePageState extends State<AdminClientePage> {
                   _dato(Icons.badge_outlined, 'Documento', c.documento),
                   _dato(Icons.phone_outlined, 'Celular', c.telefono),
                   _dato(Icons.home_outlined, 'Dirección', c.direccion),
-                  _dato(Icons.person_outline, 'Prestamista', c.prestamista,
-                      ultimo: true),
+                  _dato(
+                    Icons.person_outline,
+                    'Prestamista',
+                    c.prestamista,
+                    ultimo: true,
+                  ),
                 ],
               ),
             ),
@@ -1124,7 +1280,8 @@ class _AdminClientePageState extends State<AdminClientePage> {
                       onPressed: () => Navigator.push(
                         context,
                         MaterialPageRoute(
-                            builder: (_) => AdminPrestamistaPage(p: dueno)),
+                          builder: (_) => AdminPrestamistaPage(p: dueno),
+                        ),
                       ),
                       icon: Icon(Icons.badge_outlined, size: 18),
                       label: Text('Ver prestamista'),
@@ -1133,28 +1290,32 @@ class _AdminClientePageState extends State<AdminClientePage> {
                 ],
               ],
             ),
+            _BloqueDocumento(
+              c: c,
+              estado: _verificacion,
+              onCambio: (nuevo) => setState(() => _verificacion = nuevo),
+            ),
             _Titulo('Resumen'),
-            GridView.count(
-              crossAxisCount: 2,
-              shrinkWrap: true,
-              physics: NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 1.6,
+            CuadriculaAdaptable(
+              proporcion: 1.6,
+              altoMinimo: 100,
               children: [
                 _Kpi(
-                    icono: Icons.credit_card,
-                    valor: '${c.prestamos}',
-                    etiqueta: 'Préstamos en total'),
+                  icono: Icons.credit_card,
+                  valor: '${c.prestamos}',
+                  etiqueta: 'Préstamos en total',
+                ),
                 _Kpi(
-                    icono: Icons.timelapse,
-                    valor: '${c.prestamosActivos} de $maximoPrestamosPorCliente',
-                    etiqueta: 'Vigentes (máximo $maximoPrestamosPorCliente)',
-                    colorValor: c.enSegundoPrestamo ? _ambar : null),
+                  icono: Icons.timelapse,
+                  valor: '${c.prestamosActivos} de $maximoPrestamosPorCliente',
+                  etiqueta: 'Vigentes (máximo $maximoPrestamosPorCliente)',
+                  colorValor: c.enSegundoPrestamo ? _ambar : null,
+                ),
                 _Kpi(
-                    icono: Icons.savings_outlined,
-                    valor: soles(c.saldo),
-                    etiqueta: 'Saldo por cobrar'),
+                  icono: Icons.savings_outlined,
+                  valor: soles(c.saldo),
+                  etiqueta: 'Saldo por cobrar',
+                ),
                 _Kpi(
                   icono: Icons.warning_amber_rounded,
                   valor: '${c.cuotasVencidas}',
@@ -1182,7 +1343,8 @@ class _AdminClientePageState extends State<AdminClientePage> {
                       fondoAviso: _rojoSuave,
                       accion: 'Reintentar',
                       onTap: () => setState(
-                          () => _historial = adminStore.historialDe(c)),
+                        () => _historial = adminStore.historialDe(c),
+                      ),
                     ),
                   );
                 }
@@ -1195,8 +1357,10 @@ class _AdminClientePageState extends State<AdminClientePage> {
                       Padding(
                         padding: EdgeInsets.symmetric(vertical: 16),
                         child: Center(
-                          child: Text('Este cliente aún no tiene préstamos',
-                              style: TextStyle(color: CrediColors.muted)),
+                          child: Text(
+                            'Este cliente aún no tiene préstamos',
+                            style: TextStyle(color: CrediColors.muted),
+                          ),
                         ),
                       ),
                     ...h.prestamos.map(_filaPrestamo),
@@ -1205,14 +1369,22 @@ class _AdminClientePageState extends State<AdminClientePage> {
                       Padding(
                         padding: EdgeInsets.symmetric(vertical: 16),
                         child: Center(
-                          child: Text('Todavía no hay pagos anotados',
-                              style: TextStyle(color: CrediColors.muted)),
+                          child: Text(
+                            'Todavía no hay pagos anotados',
+                            style: TextStyle(color: CrediColors.muted),
+                          ),
                         ),
                       ),
                     ...h.pagos.map(_filaPago),
                   ],
                 );
               },
+            ),
+            SizedBox(height: 24),
+            OutlinedButton.icon(
+              onPressed: _borrando ? null : _eliminarCliente,
+              icon: Icon(Icons.delete_outline, color: _rojo),
+              label: Text('Eliminar cliente', style: TextStyle(color: _rojo)),
             ),
           ],
         ),
@@ -1241,8 +1413,12 @@ class _AdminPrestamistaPageState extends State<AdminPrestamistaPage> {
 
   Prestamista get p => widget.p;
 
-  Future<bool> _confirmar(String titulo, String mensaje, String boton,
-      {bool peligro = false}) async {
+  Future<bool> _confirmar(
+    String titulo,
+    String mensaje,
+    String boton, {
+    bool peligro = false,
+  }) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
@@ -1250,11 +1426,13 @@ class _AdminPrestamistaPageState extends State<AdminPrestamistaPage> {
         content: Text(mensaje),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: Text('Cancelar')),
+            onPressed: () => Navigator.pop(c, false),
+            child: Text('Cancelar'),
+          ),
           FilledButton(
-            style:
-                peligro ? FilledButton.styleFrom(backgroundColor: _ambar) : null,
+            style: peligro
+                ? FilledButton.styleFrom(backgroundColor: _ambar)
+                : null,
             onPressed: () => Navigator.pop(c, true),
             child: Text(boton),
           ),
@@ -1300,11 +1478,53 @@ class _AdminPrestamistaPageState extends State<AdminPrestamistaPage> {
     );
   }
 
+  Future<void> _editar() async {
+    final datos = await showDialog<({String nombre, String telefono})>(
+      context: context,
+      builder: (_) =>
+          _EditarPrestamistaDialog(nombre: p.nombre, telefono: p.telefono),
+    );
+    if (datos == null) return;
+    await _ejecutar(
+      () => adminStore.editarPrestamista(
+        p,
+        nombre: datos.nombre,
+        telefono: datos.telefono,
+      ),
+      'Datos actualizados',
+    );
+  }
+
+  Future<void> _eliminar() async {
+    if (!await _confirmar(
+      'Eliminar cuenta',
+      'Se borra la cuenta de ${p.nombre} (${p.correo}) con todos sus clientes, préstamos, pagos y fotos. No se puede deshacer.',
+      'Eliminar',
+      peligro: true,
+    )) {
+      return;
+    }
+    setState(() => _procesando = true);
+    try {
+      await adminStore.eliminarPrestamista(p);
+      if (!mounted) return;
+      aviso(context, 'Cuenta eliminada');
+      Navigator.pop(context);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _procesando = false);
+        aviso(context, mensajeErrorAdmin(e));
+      }
+    }
+  }
+
   Future<void> _recuperar() async {
-    if (!await _confirmar('Restablecer contraseña',
-        'Se enviará un correo “Reset your password” a ${p.correo}. '
-            'La persona debe abrir el botón del correo con CrediAPP abierta para elegir su nueva contraseña.',
-        'Enviar')) {
+    if (!await _confirmar(
+      'Restablecer contraseña',
+      'Se enviará un correo “Reset your password” a ${p.correo}. '
+          'La persona debe abrir el botón del correo con CrediAPP abierta para elegir su nueva contraseña.',
+      'Enviar',
+    )) {
       return;
     }
     await _ejecutar(
@@ -1335,10 +1555,11 @@ class _AdminPrestamistaPageState extends State<AdminPrestamistaPage> {
               Center(child: AvatarIni(texto: p.iniciales, radio: 36)),
               SizedBox(height: 10),
               Center(
-                child: Text(p.nombre,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                        fontSize: 18, fontWeight: FontWeight.w800)),
+                child: Text(
+                  p.nombre,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                ),
               ),
               SizedBox(height: 6),
               Center(child: ChipCuenta(estado: p.estado)),
@@ -1347,44 +1568,57 @@ class _AdminPrestamistaPageState extends State<AdminPrestamistaPage> {
                 child: Column(
                   children: [
                     _dato(Icons.mail_outline, 'Correo', p.correo),
-                    _dato(Icons.phone_outlined, 'Teléfono',
-                        p.telefono.isEmpty ? '—' : p.telefono,
-                        ultimo: true),
+                    _dato(
+                      Icons.phone_outlined,
+                      'Teléfono',
+                      p.telefono.isEmpty ? '—' : p.telefono,
+                      ultimo: true,
+                    ),
                   ],
                 ),
               ),
               _Titulo('Cartera'),
-              GridView.count(
-                crossAxisCount: 2,
-                shrinkWrap: true,
-                physics: NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: 1.6,
+              CuadriculaAdaptable(
+                proporcion: 1.6,
+                altoMinimo: 100,
                 children: [
                   _Kpi(
-                      icono: Icons.people_outline,
-                      valor: '${p.clientes}',
-                      etiqueta: 'Clientes'),
+                    icono: Icons.people_outline,
+                    valor: '${p.clientes}',
+                    etiqueta: 'Clientes',
+                  ),
                   _Kpi(
-                      icono: Icons.credit_card,
-                      valor: '${p.prestamosActivos}',
-                      etiqueta: 'Préstamos activos'),
+                    icono: Icons.credit_card,
+                    valor: '${p.prestamosActivos}',
+                    etiqueta: 'Préstamos activos',
+                  ),
                   _Kpi(
-                      icono: Icons.account_balance_wallet_outlined,
-                      valor: soles(p.montoColocado),
-                      etiqueta: 'Monto colocado'),
+                    icono: Icons.account_balance_wallet_outlined,
+                    valor: soles(p.montoColocado),
+                    etiqueta: 'Monto colocado',
+                  ),
                   _Kpi(
                     icono: Icons.warning_amber_rounded,
                     valor: '${p.cuotasVencidas}',
                     etiqueta: 'Cuotas vencidas',
-                    colorValor: p.cuotasVencidas > 0 ? _rojo : CrediColors.verde,
+                    colorValor: p.cuotasVencidas > 0
+                        ? _rojo
+                        : CrediColors.verde,
                   ),
                 ],
               ),
               _Titulo('Acciones'),
               _accion(
-                p.suspendido ? Icons.play_circle_outline : Icons.pause_circle_outline,
+                Icons.edit_outlined,
+                'Editar datos',
+                'Cambia el nombre y el teléfono, por ejemplo si la cuenta pasa a otra persona',
+                CrediColors.vino,
+                _editar,
+              ),
+              _accion(
+                p.suspendido
+                    ? Icons.play_circle_outline
+                    : Icons.pause_circle_outline,
                 p.suspendido ? 'Reactivar cuenta' : 'Suspender cuenta',
                 p.suspendido
                     ? 'Recupera el acceso a sus datos'
@@ -1398,6 +1632,13 @@ class _AdminPrestamistaPageState extends State<AdminPrestamistaPage> {
                 'Envía un enlace de recuperación al correo',
                 CrediColors.vino,
                 _recuperar,
+              ),
+              _accion(
+                Icons.delete_outline,
+                'Eliminar cuenta',
+                'Borra la cuenta y todos sus datos',
+                _rojo,
+                _eliminar,
               ),
               const _Titulo('Clientes de este prestamista'),
               FutureBuilder<List<ClienteAdmin>>(
@@ -1416,8 +1657,8 @@ class _AdminPrestamistaPageState extends State<AdminPrestamistaPage> {
                       colorAviso: _rojo,
                       fondoAviso: _rojoSuave,
                       accion: 'Reintentar',
-                      onTap: () => setState(
-                          () => _clientes = adminStore.clientesDe(p)),
+                      onTap: () =>
+                          setState(() => _clientes = adminStore.clientesDe(p)),
                     );
                   }
                   final lista = snap.data ?? <ClienteAdmin>[];
@@ -1425,14 +1666,18 @@ class _AdminPrestamistaPageState extends State<AdminPrestamistaPage> {
                     return Padding(
                       padding: EdgeInsets.symmetric(vertical: 16),
                       child: Center(
-                        child: Text('Este prestamista aún no tiene clientes',
-                            style: TextStyle(color: CrediColors.muted)),
+                        child: Text(
+                          'Este prestamista aún no tiene clientes',
+                          style: TextStyle(color: CrediColors.muted),
+                        ),
                       ),
                     );
                   }
                   return Column(
                     children: lista
-                        .map((c) => _FilaCliente(c: c, mostrarPrestamista: false))
+                        .map(
+                          (c) => _FilaCliente(c: c, mostrarPrestamista: false),
+                        )
                         .toList(),
                   );
                 },
@@ -1463,8 +1708,10 @@ class _AdminPrestamistaPageState extends State<AdminPrestamistaPage> {
                     return Padding(
                       padding: EdgeInsets.symmetric(vertical: 16),
                       child: Center(
-                        child: Text('Este prestamista aún no tiene préstamos',
-                            style: TextStyle(color: CrediColors.muted)),
+                        child: Text(
+                          'Este prestamista aún no tiene préstamos',
+                          style: TextStyle(color: CrediColors.muted),
+                        ),
                       ),
                     );
                   }
@@ -1513,13 +1760,16 @@ class _AdminPrestamistaPageState extends State<AdminPrestamistaPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('#${x.codigo} · ${x.cliente}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontWeight: FontWeight.w700)),
-                  Text(fechas,
-                      style: TextStyle(
-                          color: CrediColors.muted, fontSize: 12)),
+                  Text(
+                    '#${x.codigo} · ${x.cliente}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    fechas,
+                    style: TextStyle(color: CrediColors.muted, fontSize: 12),
+                  ),
                 ],
               ),
             ),
@@ -1527,8 +1777,10 @@ class _AdminPrestamistaPageState extends State<AdminPrestamistaPage> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text(soles(x.saldo),
-                    style: TextStyle(fontWeight: FontWeight.w800)),
+                Text(
+                  soles(x.saldo),
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
                 SizedBox(height: 2),
                 ChipEstado(texto: x.estado.toUpperCase()),
               ],
@@ -1540,8 +1792,12 @@ class _AdminPrestamistaPageState extends State<AdminPrestamistaPage> {
     );
   }
 
-  Widget _dato(IconData icono, String etiqueta, String valor,
-      {bool ultimo = false}) {
+  Widget _dato(
+    IconData icono,
+    String etiqueta,
+    String valor, {
+    bool ultimo = false,
+  }) {
     return Padding(
       padding: EdgeInsets.only(bottom: ultimo ? 0 : 12),
       child: Row(
@@ -1551,18 +1807,25 @@ class _AdminPrestamistaPageState extends State<AdminPrestamistaPage> {
           Text(etiqueta, style: TextStyle(color: CrediColors.muted)),
           SizedBox(width: 12),
           Expanded(
-            child: Text(valor,
-                textAlign: TextAlign.right,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontWeight: FontWeight.w700)),
+            child: Text(
+              valor,
+              textAlign: TextAlign.right,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _accion(IconData icono, String titulo, String sub, Color color,
-      VoidCallback onTap) {
+  Widget _accion(
+    IconData icono,
+    String titulo,
+    String sub,
+    Color color,
+    VoidCallback onTap,
+  ) {
     return Padding(
       padding: EdgeInsets.only(bottom: 8),
       child: Tarjeta(
@@ -1575,12 +1838,14 @@ class _AdminPrestamistaPageState extends State<AdminPrestamistaPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(titulo,
-                      style:
-                          TextStyle(fontWeight: FontWeight.w700, color: color)),
-                  Text(sub,
-                      style: TextStyle(
-                          color: CrediColors.muted, fontSize: 12)),
+                  Text(
+                    titulo,
+                    style: TextStyle(fontWeight: FontWeight.w700, color: color),
+                  ),
+                  Text(
+                    sub,
+                    style: TextStyle(color: CrediColors.muted, fontSize: 12),
+                  ),
                 ],
               ),
             ),
@@ -1588,7 +1853,8 @@ class _AdminPrestamistaPageState extends State<AdminPrestamistaPage> {
                 ? SizedBox(
                     width: 18,
                     height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2))
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
                 : Icon(Icons.chevron_right),
           ],
         ),
@@ -1607,8 +1873,9 @@ class AdminCronogramaPage extends StatefulWidget {
 }
 
 class _AdminCronogramaPageState extends State<AdminCronogramaPage> {
-  late Future<CronogramaAdmin> _cronograma =
-      adminStore.cronograma(widget.prestamo.id);
+  late Future<CronogramaAdmin> _cronograma = adminStore.cronograma(
+    widget.prestamo.id,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -1631,9 +1898,8 @@ class _AdminCronogramaPageState extends State<AdminCronogramaPage> {
                   colorAviso: _rojo,
                   fondoAviso: _rojoSuave,
                   accion: 'Reintentar',
-                  onTap: () => setState(
-                    () => _cronograma = adminStore.cronograma(p.id),
-                  ),
+                  onTap: () =>
+                      setState(() => _cronograma = adminStore.cronograma(p.id)),
                 ),
               ],
             );
@@ -1642,16 +1908,20 @@ class _AdminCronogramaPageState extends State<AdminCronogramaPage> {
           return ListView(
             padding: EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
-              Text('#${p.codigo}',
-                  style: TextStyle(fontSize: 13, color: CrediColors.muted)),
+              Text(
+                '#${p.codigo}',
+                style: TextStyle(fontSize: 13, color: CrediColors.muted),
+              ),
               SizedBox(height: 4),
               Text(
                 p.fecha.isEmpty ? 'Préstamo' : 'Prestado el ${p.fecha}',
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
               ),
               if (p.frecuenciaTexto.isNotEmpty)
-                Text(p.frecuenciaTexto,
-                    style: TextStyle(color: CrediColors.muted)),
+                Text(
+                  p.frecuenciaTexto,
+                  style: TextStyle(color: CrediColors.muted),
+                ),
               SizedBox(height: 12),
               _marcaFoto(
                 'Documento del cliente',
@@ -1661,8 +1931,9 @@ class _AdminCronogramaPageState extends State<AdminCronogramaPage> {
               _marcaFoto(
                 'Captura de Yape',
                 c.tieneComprobante,
-                'Del desembolso o de alguna cuota. La foto no se abre aquí.',
+                'Del desembolso o de alguna cuota. Se ven abajo.',
               ),
+              if (c.tieneComprobante) _CapturasPago(prestamoId: p.id),
               _marcaFoto(
                 'Compromiso de pago',
                 c.tieneCompromiso,
@@ -1673,8 +1944,10 @@ class _AdminCronogramaPageState extends State<AdminCronogramaPage> {
                 Padding(
                   padding: EdgeInsets.symmetric(vertical: 16),
                   child: Center(
-                    child: Text('Este préstamo no tiene letras',
-                        style: TextStyle(color: CrediColors.muted)),
+                    child: Text(
+                      'Este préstamo no tiene letras',
+                      style: TextStyle(color: CrediColors.muted),
+                    ),
                   ),
                 ),
               ...c.letras.map(_letra),
@@ -1701,8 +1974,10 @@ class _AdminCronogramaPageState extends State<AdminCronogramaPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(titulo, style: TextStyle(fontWeight: FontWeight.w700)),
-                  Text(ayuda,
-                      style: TextStyle(color: CrediColors.muted, fontSize: 12)),
+                  Text(
+                    ayuda,
+                    style: TextStyle(color: CrediColors.muted, fontSize: 12),
+                  ),
                 ],
               ),
             ),
@@ -1723,8 +1998,8 @@ class _AdminCronogramaPageState extends State<AdminCronogramaPage> {
     final estado = letra.pagada
         ? 'PAGADA'
         : letra.vencida
-            ? 'VENCIDA'
-            : 'PENDIENTE';
+        ? 'VENCIDA'
+        : 'PENDIENTE';
     return Padding(
       padding: EdgeInsets.only(bottom: 8),
       child: Tarjeta(
@@ -1734,8 +2009,10 @@ class _AdminCronogramaPageState extends State<AdminCronogramaPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Cuota ${letra.numero.toString().padLeft(2, '0')}',
-                      style: TextStyle(fontWeight: FontWeight.w700)),
+                  Text(
+                    'Cuota ${letra.numero.toString().padLeft(2, '0')}',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
                   Text(
                     letra.fecha.isEmpty ? 'Sin fecha' : letra.fecha,
                     style: TextStyle(color: CrediColors.muted, fontSize: 12),
@@ -1790,8 +2067,10 @@ class AdminReportesPage extends StatelessWidget {
           padding: EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
             Center(
-              child: Text('Reportes',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+              child: Text(
+                'Reportes',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+              ),
             ),
             SizedBox(height: 12),
             ?estado,
@@ -1829,8 +2108,7 @@ class AdminReportesPage extends StatelessWidget {
               Tarjeta(
                 child: Column(
                   children: ranking.map((p) {
-                    final pct =
-                        maximo <= 0 ? 0.0 : (p.montoColocado / maximo);
+                    final pct = maximo <= 0 ? 0.0 : (p.montoColocado / maximo);
                     return Padding(
                       padding: EdgeInsets.only(bottom: 12),
                       child: Column(
@@ -1839,15 +2117,17 @@ class AdminReportesPage extends StatelessWidget {
                           Row(
                             children: [
                               Expanded(
-                                child: Text(p.nombre,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.w600)),
+                                child: Text(
+                                  p.nombre,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                ),
                               ),
-                              Text(soles(p.montoColocado),
-                                  style: TextStyle(
-                                      fontWeight: FontWeight.w800)),
+                              Text(
+                                soles(p.montoColocado),
+                                style: TextStyle(fontWeight: FontWeight.w800),
+                              ),
                             ],
                           ),
                           SizedBox(height: 6),
@@ -1871,8 +2151,10 @@ class AdminReportesPage extends StatelessWidget {
                 Padding(
                   padding: EdgeInsets.symmetric(vertical: 16),
                   child: Center(
-                    child: Text('No hay cuotas vencidas',
-                        style: TextStyle(color: CrediColors.muted)),
+                    child: Text(
+                      'No hay cuotas vencidas',
+                      style: TextStyle(color: CrediColors.muted),
+                    ),
                   ),
                 ),
               ...s.conVencidas.map(
@@ -1881,9 +2163,10 @@ class AdminReportesPage extends StatelessWidget {
                   extra: Text(
                     '${p.cuotasVencidas}',
                     style: TextStyle(
-                        color: _rojo,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 16),
+                      color: _rojo,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
+                    ),
                   ),
                 ),
               ),
@@ -1902,10 +2185,15 @@ class AdminReportesPage extends StatelessWidget {
         Row(
           children: [
             Expanded(
-                child: Text(etiqueta,
-                    style: const TextStyle(fontWeight: FontWeight.w600))),
-            Text('$valor · ${(pct * 100).round()} %',
-                style: TextStyle(color: color, fontWeight: FontWeight.w800)),
+              child: Text(
+                etiqueta,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+            Text(
+              '$valor · ${(pct * 100).round()} %',
+              style: TextStyle(color: color, fontWeight: FontWeight.w800),
+            ),
           ],
         ),
         const SizedBox(height: 6),
@@ -1963,22 +2251,28 @@ class AdminActividadPage extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
             Center(
-              child: Text('Se ve igual en todos los dispositivos',
-                  style: TextStyle(color: CrediColors.muted)),
+              child: Text(
+                'Se ve igual en todos los dispositivos',
+                style: TextStyle(color: CrediColors.muted),
+              ),
             ),
             if (error != null) ...[
               const SizedBox(height: 12),
-              Text(error,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: CrediColors.vino)),
+              Text(
+                error,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: CrediColors.vino),
+              ),
             ],
             const SizedBox(height: 12),
             if (lista.isEmpty)
               Padding(
                 padding: EdgeInsets.symmetric(vertical: 24),
                 child: Center(
-                  child: Text('Aún no hay cambios registrados',
-                      style: TextStyle(color: CrediColors.muted)),
+                  child: Text(
+                    'Aún no hay cambios registrados',
+                    style: TextStyle(color: CrediColors.muted),
+                  ),
                 ),
               ),
             ...lista.map((a) => _FilaActividad(a: a)),
@@ -2012,11 +2306,13 @@ class _AdminPerfilPageState extends State<AdminPerfilPage> {
         content: const Text('¿Seguro que deseas salir?'),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const Text('Cancelar')),
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancelar'),
+          ),
           FilledButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: const Text('Salir')),
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Salir'),
+          ),
         ],
       ),
     );
@@ -2044,7 +2340,8 @@ class _AdminPerfilPageState extends State<AdminPerfilPage> {
   @override
   Widget build(BuildContext context) {
     final usuario = Supabase.instance.client.auth.currentUser;
-    final nombreMeta = usuario?.userMetadata?['nombre']?.toString().trim() ?? '';
+    final nombreMeta =
+        usuario?.userMetadata?['nombre']?.toString().trim() ?? '';
     final nombre = nombreMeta.isEmpty ? 'Administrador' : nombreMeta;
     final correo = usuario?.email ?? correoAdministrador;
 
@@ -2053,32 +2350,42 @@ class _AdminPerfilPageState extends State<AdminPerfilPage> {
         padding: const EdgeInsets.all(20),
         children: [
           const Center(
-            child: Text('Más opciones',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            child: Text(
+              'Más opciones',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+            ),
           ),
           const SizedBox(height: 16),
           Center(
             child: CircleAvatar(
               radius: 36,
               backgroundColor: CrediColors.vinoBoton,
-              child: Icon(Icons.admin_panel_settings,
-                  color: Colors.white, size: 34),
+              child: Icon(
+                Icons.admin_panel_settings,
+                color: Colors.white,
+                size: 34,
+              ),
             ),
           ),
           const SizedBox(height: 8),
           Center(
-            child: Text(nombre,
-                style:
-                    const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            child: Text(
+              nombre,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+            ),
           ),
           Center(
-            child: Text('Administrador',
-                style: TextStyle(color: CrediColors.muted)),
+            child: Text(
+              'Administrador',
+              style: TextStyle(color: CrediColors.muted),
+            ),
           ),
           const SizedBox(height: 4),
           Center(
-            child: Text(correo,
-                style: TextStyle(color: CrediColors.muted, fontSize: 13)),
+            child: Text(
+              correo,
+              style: TextStyle(color: CrediColors.muted, fontSize: 13),
+            ),
           ),
           const SizedBox(height: 20),
           _opcion(
@@ -2111,12 +2418,15 @@ class _AdminPerfilPageState extends State<AdminPerfilPage> {
               child: SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 secondary: Icon(
-                    temaOscuro.value
-                        ? Icons.dark_mode_outlined
-                        : Icons.light_mode_outlined,
-                    color: CrediColors.vino),
-                title: const Text('Modo oscuro',
-                    style: TextStyle(fontWeight: FontWeight.w700)),
+                  temaOscuro.value
+                      ? Icons.dark_mode_outlined
+                      : Icons.light_mode_outlined,
+                  color: CrediColors.vino,
+                ),
+                title: const Text(
+                  'Modo oscuro',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
                 value: temaOscuro.value,
                 onChanged: (valor) async {
                   cambiarModoOscuro(valor);
@@ -2132,7 +2442,9 @@ class _AdminPerfilPageState extends State<AdminPerfilPage> {
             child: Text(
               _cerrando ? 'Cerrando sesión...' : 'Cerrar sesión',
               style: TextStyle(
-                  color: CrediColors.vino, fontWeight: FontWeight.w700),
+                color: CrediColors.vino,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],
@@ -2140,7 +2452,12 @@ class _AdminPerfilPageState extends State<AdminPerfilPage> {
     );
   }
 
-  Widget _opcion(IconData icono, String titulo, String sub, VoidCallback onTap) {
+  Widget _opcion(
+    IconData icono,
+    String titulo,
+    String sub,
+    VoidCallback onTap,
+  ) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Tarjeta(
@@ -2153,11 +2470,14 @@ class _AdminPerfilPageState extends State<AdminPerfilPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(titulo,
-                      style: const TextStyle(fontWeight: FontWeight.w700)),
-                  Text(sub,
-                      style: TextStyle(
-                          color: CrediColors.muted, fontSize: 12)),
+                  Text(
+                    titulo,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    sub,
+                    style: TextStyle(color: CrediColors.muted, fontSize: 12),
+                  ),
                 ],
               ),
             ),
@@ -2204,11 +2524,11 @@ class _AdminParametrosPageState extends State<AdminParametrosPage> {
   }
 
   String? Function(String?) _rango(num min, num max) => (v) {
-        final n = num.tryParse((v ?? '').trim());
-        if (n == null) return 'Ingresa un número';
-        if (n < min || n > max) return 'Debe estar entre $min y $max';
-        return null;
-      };
+    final n = num.tryParse((v ?? '').trim());
+    if (n == null) return 'Ingresa un número';
+    if (n < min || n > max) return 'Debe estar entre $min y $max';
+    return null;
+  };
 
   Future<void> _guardar() async {
     if (!_form.currentState!.validate()) return;
@@ -2233,7 +2553,10 @@ class _AdminParametrosPageState extends State<AdminParametrosPage> {
     }
     if (!mounted) return;
     Navigator.pop(context);
-    aviso(context, 'Parámetros guardados. Ya se aplican a los préstamos y al acceso.');
+    aviso(
+      context,
+      'Parámetros guardados. Ya se aplican a los préstamos y al acceso.',
+    );
   }
 
   @override
@@ -2272,7 +2595,8 @@ class _AdminParametrosPageState extends State<AdminParametrosPage> {
               suffix: 'S/',
               keyboard: const TextInputType.numberWithOptions(decimal: true),
               inputFormatters: decimales,
-              ayuda: 'Cada préstamo nuevo, hasta S/ 10,000. No es el total de la cartera.',
+              ayuda:
+                  'Cada préstamo nuevo, hasta S/ 10,000. No es el total de la cartera.',
               validator: _rango(1, 10000),
             ),
             const _Seccion('Seguridad'),
@@ -2295,10 +2619,13 @@ class _AdminParametrosPageState extends State<AdminParametrosPage> {
               child: SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 activeThumbColor: CrediColors.vino,
-                title: const Text('Permitir registro de nuevos prestamistas',
-                    style: TextStyle(fontWeight: FontWeight.w700)),
+                title: const Text(
+                  'Permitir registro de nuevos prestamistas',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
                 subtitle: const Text(
-                    'Si lo desactivas, solo el admin podrá crear cuentas'),
+                  'Si lo desactivas, solo el admin podrá crear cuentas',
+                ),
                 value: registroAbierto,
                 onChanged: (v) => setState(() => registroAbierto = v),
               ),
@@ -2308,10 +2635,13 @@ class _AdminParametrosPageState extends State<AdminParametrosPage> {
               child: SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 activeThumbColor: CrediColors.vino,
-                title: const Text('Recordatorios automáticos',
-                    style: TextStyle(fontWeight: FontWeight.w700)),
+                title: const Text(
+                  'Recordatorios automáticos',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
                 subtitle: const Text(
-                    'Avisar a los prestamistas antes del vencimiento'),
+                  'Avisar a los prestamistas antes del vencimiento',
+                ),
                 value: recordatorios,
                 onChanged: (v) => setState(() => recordatorios = v),
               ),
@@ -2351,6 +2681,444 @@ class _Seccion extends StatelessWidget {
           letterSpacing: 0.8,
         ),
       ),
+    );
+  }
+}
+
+/// Capturas de pago del préstamo. Se piden aparte porque pesan.
+class _CapturasPago extends StatefulWidget {
+  const _CapturasPago({required this.prestamoId});
+
+  final String prestamoId;
+
+  @override
+  State<_CapturasPago> createState() => _CapturasPagoState();
+}
+
+class _CapturasPagoState extends State<_CapturasPago> {
+  late Future<List<FotoPagoAdmin>> _fotos = adminStore.comprobantes(
+    widget.prestamoId,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<FotoPagoAdmin>>(
+      future: _fotos,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: LinearProgressIndicator(minHeight: 2),
+          );
+        }
+        if (snap.hasError) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: _Aviso(
+              texto: mensajeErrorAdmin(snap.error!),
+              icono: Icons.error_outline,
+              colorAviso: _rojo,
+              fondoAviso: _rojoSuave,
+              accion: 'Reintentar',
+              onTap: () => setState(
+                () => _fotos = adminStore.comprobantes(widget.prestamoId),
+              ),
+            ),
+          );
+        }
+        final fotos = (snap.data ?? const <FotoPagoAdmin>[])
+            .where((f) => f.bytes != null)
+            .toList();
+        if (fotos.isEmpty) return const SizedBox.shrink();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const _Titulo('Capturas de pago'),
+            ...fotos.map(
+              (f) => Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Tarjeta(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        f.titulo,
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      Text(
+                        f.fecha,
+                        style: TextStyle(
+                          color: CrediColors.muted,
+                          fontSize: 12,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      FotoGuardada(
+                        bytes: f.bytes!,
+                        titulo: f.titulo,
+                        nombreArchivo: 'crediapp-pago-${f.id}',
+                        alto: 200,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Revisión del documento del cliente (solo administrador)
+// ---------------------------------------------------------------------------
+
+class _BloqueDocumento extends StatefulWidget {
+  const _BloqueDocumento({
+    required this.c,
+    required this.estado,
+    required this.onCambio,
+  });
+
+  final ClienteAdmin c;
+  final String estado;
+  final ValueChanged<String> onCambio;
+
+  @override
+  State<_BloqueDocumento> createState() => _BloqueDocumentoState();
+}
+
+class _BloqueDocumentoState extends State<_BloqueDocumento> {
+  bool _guardando = false;
+
+  Color get _color => switch (widget.estado) {
+    'verificado' => CrediColors.verde,
+    'rechazado' => _rojo,
+    _ => _ambar,
+  };
+
+  String get _titulo => switch (widget.estado) {
+    'verificado' => 'Verificado',
+    'rechazado' => 'Rechazado',
+    _ => 'Pendiente de revisar',
+  };
+
+  String get _explicacion => switch (widget.estado) {
+    'verificado' => 'Revisaste la foto y el número coincide con el cliente.',
+    'rechazado' =>
+      'La foto no es válida o no coincide. Revisa las fotos antes de seguir con este cliente.',
+    _ => 'Mira las fotos y confirma que el número y la persona coinciden.',
+  };
+
+  Future<void> _cambiar(
+    String nuevo,
+    String titulo,
+    String mensaje,
+    String boton, {
+    bool peligro = false,
+  }) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(titulo),
+        content: Text(mensaje),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(d, false),
+            child: Text('Cancelar'),
+          ),
+          FilledButton(
+            style: peligro
+                ? FilledButton.styleFrom(backgroundColor: _rojo)
+                : null,
+            onPressed: () => Navigator.pop(d, true),
+            child: Text(boton),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _guardando = true);
+    try {
+      await adminStore.verificarCliente(widget.c, nuevo);
+      if (mounted) widget.onCambio(nuevo);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(mensajeErrorAdmin(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final estado = widget.estado;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _Titulo('Documento de identidad'),
+        Tarjeta(
+          franja: _color,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.badge_outlined, color: _color),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _titulo,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: _color,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(height: 6),
+              Text(
+                _explicacion,
+                style: TextStyle(color: CrediColors.muted, fontSize: 12.5),
+              ),
+              SizedBox(height: 4),
+              Text(
+                widget.c.consentimiento.isEmpty
+                    ? 'Autorización del cliente: sin constancia (cliente anterior).'
+                    : 'Autorización del cliente: ${widget.c.consentimiento}',
+                style: TextStyle(color: CrediColors.muted, fontSize: 12.5),
+              ),
+              SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => _FotosDocumentoPage(c: widget.c),
+                  ),
+                ),
+                icon: Icon(Icons.photo_library_outlined, size: 18),
+                label: Text('Ver fotos del documento'),
+              ),
+              SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: CrediColors.verde,
+                      ),
+                      onPressed: _guardando || estado == 'verificado'
+                          ? null
+                          : () => _cambiar(
+                              'verificado',
+                              '¿Verificar este documento?',
+                              'Confirma que la foto corresponde a ${widget.c.nombre} y que el número coincide.',
+                              'Verificar',
+                            ),
+                      child: Text('Verificar'),
+                    ),
+                  ),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(foregroundColor: _rojo),
+                      onPressed: _guardando || estado == 'rechazado'
+                          ? null
+                          : () => _cambiar(
+                              'rechazado',
+                              '¿Rechazar este documento?',
+                              'Úsalo si la foto no es válida, no coincide o parece falsa.',
+                              'Rechazar',
+                              peligro: true,
+                            ),
+                      child: Text('Rechazar'),
+                    ),
+                  ),
+                ],
+              ),
+              if (estado != 'pendiente')
+                TextButton(
+                  onPressed: _guardando
+                      ? null
+                      : () => _cambiar(
+                          'pendiente',
+                          '¿Dejar pendiente?',
+                          'El cliente vuelve a quedar sin revisar.',
+                          'Dejar pendiente',
+                        ),
+                  child: Text('Dejar pendiente'),
+                ),
+              if (_guardando) LinearProgressIndicator(minHeight: 2),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _FotosDocumentoPage extends StatefulWidget {
+  const _FotosDocumentoPage({required this.c});
+
+  final ClienteAdmin c;
+
+  @override
+  State<_FotosDocumentoPage> createState() => _FotosDocumentoPageState();
+}
+
+class _FotosDocumentoPageState extends State<_FotosDocumentoPage> {
+  late Future<List<DocumentoCliente>> _docs = adminStore.documentosDe(widget.c);
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: barra('Documento de ${widget.c.nombre}'),
+      body: FutureBuilder<List<DocumentoCliente>>(
+        future: _docs,
+        builder: (context, snap) {
+          if (snap.connectionState != ConnectionState.done) {
+            return Center(child: CircularProgressIndicator());
+          }
+          if (snap.hasError) {
+            return Padding(
+              padding: EdgeInsets.all(16),
+              child: _Aviso(
+                texto: mensajeErrorAdmin(snap.error!),
+                icono: Icons.error_outline,
+                colorAviso: _rojo,
+                fondoAviso: _rojoSuave,
+                accion: 'Reintentar',
+                onTap: () =>
+                    setState(() => _docs = adminStore.documentosDe(widget.c)),
+              ),
+            );
+          }
+          final docs = snap.data ?? const <DocumentoCliente>[];
+          if (docs.isEmpty) {
+            return Center(
+              child: Text(
+                'No hay fotos del documento de este cliente',
+                style: TextStyle(color: CrediColors.muted),
+              ),
+            );
+          }
+          return ListView(
+            padding: EdgeInsets.fromLTRB(16, 8, 16, 24),
+            children: [
+              for (var i = 0; i < docs.length; i++)
+                Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                  child: Tarjeta(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${docs[i].etiqueta} · foto ${i + 1}',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        SizedBox(height: 8),
+                        FotoGuardada(
+                          bytes: base64Decode(docs[i].contenido),
+                          titulo: '${docs[i].etiqueta} · foto ${i + 1}',
+                          nombreArchivo:
+                              'crediapp-documento-${widget.c.id}-${i + 1}',
+                          alto: 260,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Formulario para cambiar el nombre y el teléfono de una cuenta.
+class _EditarPrestamistaDialog extends StatefulWidget {
+  const _EditarPrestamistaDialog({
+    required this.nombre,
+    required this.telefono,
+  });
+
+  final String nombre;
+  final String telefono;
+
+  @override
+  State<_EditarPrestamistaDialog> createState() =>
+      _EditarPrestamistaDialogState();
+}
+
+class _EditarPrestamistaDialogState extends State<_EditarPrestamistaDialog> {
+  final _form = GlobalKey<FormState>();
+  late final _nombre = TextEditingController(text: widget.nombre);
+  late final _telefono = TextEditingController(text: widget.telefono);
+
+  @override
+  void dispose() {
+    _nombre.dispose();
+    _telefono.dispose();
+    super.dispose();
+  }
+
+  void _guardar() {
+    if (!_form.currentState!.validate()) return;
+    Navigator.pop(context, (
+      nombre: _nombre.text.trim(),
+      telefono: _telefono.text.trim(),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Editar datos'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Campo(
+                label: 'Nombre completo',
+                controller: _nombre,
+                validator: errorNombrePersona,
+              ),
+              Campo(
+                label: 'Celular (opcional)',
+                controller: _telefono,
+                keyboard: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                validator: (v) => errorCelular(v, obligatorio: false),
+              ),
+              Text(
+                'El correo de acceso no se cambia desde aquí. La persona verá estos datos la próxima vez que abra la app.',
+                style: TextStyle(
+                  color: CrediColors.muted,
+                  fontSize: 12,
+                  height: 1.35,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(onPressed: _guardar, child: const Text('Guardar')),
+      ],
     );
   }
 }

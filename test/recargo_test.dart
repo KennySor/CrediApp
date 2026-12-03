@@ -3,13 +3,16 @@ import 'package:crediapp/recargo.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('El primer día de atraso sugiere S/ 10 y cada 14 días suma otra semana', () {
-    final vence = DateTime(2026, 12, 9, 17, 40);
-    expect(recargoSugerido(vence, DateTime(2026, 12, 9, 17, 40)), 0);
-    expect(recargoSugerido(vence, DateTime(2026, 12, 9, 18)), 10);
-    expect(recargoSugerido(vence, DateTime(2026, 12, 16, 10)), 10);
-    expect(recargoSugerido(vence, DateTime(2026, 12, 23, 10)), 20);
-  });
+  test(
+    'El primer día de atraso sugiere S/ 10 y cada 14 días suma otra semana',
+    () {
+      final vence = DateTime(2026, 12, 9, 17, 40);
+      expect(recargoSugerido(vence, DateTime(2026, 12, 9, 17, 40)), 0);
+      expect(recargoSugerido(vence, DateTime(2026, 12, 9, 18)), 10);
+      expect(recargoSugerido(vence, DateTime(2026, 12, 16, 10)), 10);
+      expect(recargoSugerido(vence, DateTime(2026, 12, 23, 10)), 20);
+    },
+  );
 
   test('No se presta de nuevo si ese cliente ya tiene una cuota vencida', () {
     final prestamos = [
@@ -61,7 +64,8 @@ void main() {
     expect(clienteConCuotaVencida(prestamos, 'atrasado', ahora), isTrue);
   });
 
-  Prestamo prestamoDe(String id, String cliente, EstadoPrestamo estado) => Prestamo(
+  Prestamo prestamoDe(String id, String cliente, EstadoPrestamo estado) =>
+      Prestamo(
         id: id,
         codigo: id,
         clienteId: cliente,
@@ -73,19 +77,22 @@ void main() {
         cuotas: [],
       );
 
-  test('Un cliente puede tener máximo 2 préstamos vigentes, aunque no tenga nada vencido', () {
-    // La lista de la app va del más nuevo al más viejo.
-    final nuevo = prestamoDe('segundo', 'ana', EstadoPrestamo.activo);
-    final viejo = prestamoDe('primero', 'ana', EstadoPrestamo.activo);
+  test(
+    'Un cliente puede tener máximo 2 préstamos vigentes, aunque no tenga nada vencido',
+    () {
+      // La lista de la app va del más nuevo al más viejo.
+      final nuevo = prestamoDe('segundo', 'ana', EstadoPrestamo.activo);
+      final viejo = prestamoDe('primero', 'ana', EstadoPrestamo.activo);
 
-    expect(errorLimitePrestamos([], 'ana'), isNull);
-    expect(errorLimitePrestamos([viejo], 'ana'), isNull);
-    final dos = [nuevo, viejo];
-    expect(errorLimitePrestamos(dos, 'ana'), contains('máximo es 2'));
-    expect(errorLimitePrestamos(dos, 'luis'), isNull);
-    expect(ordenDelPrestamo(dos, viejo), 1);
-    expect(ordenDelPrestamo(dos, nuevo), 2);
-  });
+      expect(errorLimitePrestamos([], 'ana'), isNull);
+      expect(errorLimitePrestamos([viejo], 'ana'), isNull);
+      final dos = [nuevo, viejo];
+      expect(errorLimitePrestamos(dos, 'ana'), contains('máximo es 2'));
+      expect(errorLimitePrestamos(dos, 'luis'), isNull);
+      expect(ordenDelPrestamo(dos, viejo), 1);
+      expect(ordenDelPrestamo(dos, nuevo), 2);
+    },
+  );
 
   test('Los préstamos terminados no cuentan para el límite', () {
     final pagado = prestamoDe('pagado', 'ana', EstadoPrestamo.cancelado);

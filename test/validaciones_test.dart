@@ -70,7 +70,10 @@ void main() {
   test('El aviso no puede quedar en el pasado', () {
     final ahora = DateTime(2026, 12, 2, 12);
     expect(errorMomentoAviso(null, ahora), isNotNull);
-    expect(errorMomentoAviso(DateTime(2026, 12, 2, 11), ahora), contains('ya pasó'));
+    expect(
+      errorMomentoAviso(DateTime(2026, 12, 2, 11), ahora),
+      contains('ya pasó'),
+    );
     expect(errorMomentoAviso(DateTime(2026, 12, 2, 12), ahora), isNotNull);
     expect(errorMomentoAviso(DateTime(2026, 12, 2, 13), ahora), isNull);
   });

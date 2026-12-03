@@ -51,7 +51,13 @@ class Campo extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: TextStyle(fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.onSurface)),
+          Text(
+            label,
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              color: Theme.of(context).colorScheme.onSurface,
+            ),
+          ),
           const SizedBox(height: 8),
           TextFormField(
             controller: controller,
@@ -63,7 +69,9 @@ class Campo extends StatelessWidget {
             onTap: onTap,
             validator: validator,
             onChanged: onChanged,
-            style: TextStyle(color: locked ? CrediColors.muted : CrediColors.texto),
+            style: TextStyle(
+              color: locked ? CrediColors.muted : CrediColors.texto,
+            ),
             decoration: InputDecoration(
               hintText: hint,
               helperText: ayuda,
@@ -73,7 +81,9 @@ class Campo extends StatelessWidget {
               helperStyle: TextStyle(color: CrediColors.muted, fontSize: 12),
               suffixText: suffix,
               prefixIcon: prefixIcon,
-              suffixIcon: locked ? const Icon(Icons.lock_outline, size: 20) : suffixIcon,
+              suffixIcon: locked
+                  ? const Icon(Icons.lock_outline, size: 20)
+                  : suffixIcon,
               fillColor: locked ? CrediColors.superficieAlt : null,
             ),
           ),
@@ -130,12 +140,20 @@ class _CampoClaveState extends State<CampoClave> {
           },
           autofillHints: widget.autofillHints,
           prefixIcon: const Icon(Icons.lock_outline),
-          keyboard: _visible ? TextInputType.visiblePassword : TextInputType.text,
+          keyboard: _visible
+              ? TextInputType.visiblePassword
+              : TextInputType.text,
           suffixIcon: IconButton(
             tooltip: _visible ? 'Ocultar contraseña' : 'Mostrar contraseña',
-            onPressed: widget.locked ? null : () => setState(() => _visible = !_visible),
+            onPressed: widget.locked
+                ? null
+                : () => setState(() => _visible = !_visible),
             // El ojo muestra lo que está pasando: abierto = se ve, tachado = está oculta.
-            icon: Icon(_visible ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+            icon: Icon(
+              _visible
+                  ? Icons.visibility_outlined
+                  : Icons.visibility_off_outlined,
+            ),
           ),
         ),
         if (widget.requisitos) RequisitosClave(clave: widget.controller.text),
@@ -165,7 +183,11 @@ class RequisitosClave extends StatelessWidget {
         children: [
           Text(
             'Tu contraseña debe tener:',
-            style: TextStyle(color: CrediColors.muted, fontSize: 12, fontWeight: FontWeight.w700),
+            style: TextStyle(
+              color: CrediColors.muted,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
           ),
           const SizedBox(height: 6),
           ...reglas.map((regla) {
@@ -175,7 +197,11 @@ class RequisitosClave extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 4),
               child: Row(
                 children: [
-                  Icon(cumple ? Icons.check_circle : Icons.circle_outlined, size: 16, color: color),
+                  Icon(
+                    cumple ? Icons.check_circle : Icons.circle_outlined,
+                    size: 16,
+                    color: color,
+                  ),
                   const SizedBox(width: 8),
                   Text(
                     regla.$1,
@@ -218,16 +244,27 @@ class BotonVino extends StatelessWidget {
           backgroundColor: CrediColors.vinoBoton,
           disabledBackgroundColor: CrediColors.vinoBoton.withValues(alpha: 0.4),
           disabledForegroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
         ),
         onPressed: bloqueado ? null : onPressed,
         child: cargando
             ? const SizedBox(
                 width: 22,
                 height: 22,
-                child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white),
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.4,
+                  color: Colors.white,
+                ),
               )
-            : Text(texto, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            : Text(
+                texto,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
       ),
     );
   }
@@ -241,26 +278,39 @@ class ChipEstado extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final atrasado = texto.contains('ATRAS') || texto.contains('VENC');
-    final pendiente = texto.contains('PEND') || texto.contains('PARCIAL') || texto.contains('ABONO');
+    final pendiente =
+        texto.contains('PEND') ||
+        texto.contains('PARCIAL') ||
+        texto.contains('ABONO');
     final cancelado = texto.contains('CANCEL') || texto.contains('SIN');
     final color = atrasado
         ? CrediColors.rojo
         : pendiente
-            ? CrediColors.ambar
-            : cancelado
-                ? CrediColors.azul
-                : CrediColors.verde;
+        ? CrediColors.ambar
+        : cancelado
+        ? CrediColors.azul
+        : CrediColors.verde;
     final fondo = atrasado
         ? CrediColors.rojoSuave
         : pendiente
-            ? CrediColors.ambarSuave
-            : cancelado
-                ? CrediColors.azulSuave
-                : CrediColors.verdeSuave;
+        ? CrediColors.ambarSuave
+        : cancelado
+        ? CrediColors.azulSuave
+        : CrediColors.verdeSuave;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(20)),
-      child: Text(texto, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w800)),
+      decoration: BoxDecoration(
+        color: fondo,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        texto,
+        style: TextStyle(
+          color: color,
+          fontSize: 11,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
     );
   }
 }
@@ -276,13 +326,25 @@ class AvatarIni extends StatelessWidget {
     return CircleAvatar(
       radius: radio,
       backgroundColor: CrediColors.vinoOscuro,
-      child: Text(texto, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+      child: Text(
+        texto,
+        style: const TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
     );
   }
 }
 
 class Tarjeta extends StatelessWidget {
-  const Tarjeta({super.key, required this.child, this.onTap, this.color, this.franja});
+  const Tarjeta({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.color,
+    this.franja,
+  });
 
   final Widget child;
   final VoidCallback? onTap;
@@ -305,7 +367,9 @@ class Tarjeta extends StatelessWidget {
         child: Container(
           decoration: franja == null
               ? null
-              : BoxDecoration(border: Border(left: BorderSide(color: franja!, width: 5))),
+              : BoxDecoration(
+                  border: Border(left: BorderSide(color: franja!, width: 5)),
+                ),
           child: DefaultTextStyle.merge(
             style: TextStyle(color: CrediColors.texto),
             child: Padding(padding: const EdgeInsets.all(14), child: child),
@@ -316,12 +380,19 @@ class Tarjeta extends StatelessWidget {
   }
 }
 
-PreferredSizeWidget barra(String titulo, {List<Widget>? actions, bool atras = true}) {
+PreferredSizeWidget barra(
+  String titulo, {
+  List<Widget>? actions,
+  bool atras = true,
+}) {
   return AppBar(
     automaticallyImplyLeading: atras,
     elevation: 0,
     centerTitle: true,
-    title: Text(titulo, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+    title: Text(
+      titulo,
+      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+    ),
     actions: actions,
   );
 }
@@ -389,17 +460,30 @@ class EstadoVacio extends StatelessWidget {
         children: [
           Container(
             padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(color: CrediColors.rosaSuave, shape: BoxShape.circle),
+            decoration: BoxDecoration(
+              color: CrediColors.rosaSuave,
+              shape: BoxShape.circle,
+            ),
             child: Icon(icono, size: 34, color: CrediColors.vino),
           ),
           const SizedBox(height: 14),
-          Text(titulo, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+          Text(
+            titulo,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+          ),
           const SizedBox(height: 6),
-          Text(detalle, textAlign: TextAlign.center, style: TextStyle(color: CrediColors.muted, height: 1.4)),
+          Text(
+            detalle,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: CrediColors.muted, height: 1.4),
+          ),
           if (textoBoton != null && onBoton != null) ...[
             const SizedBox(height: 14),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: CrediColors.vinoBoton),
+              style: FilledButton.styleFrom(
+                backgroundColor: CrediColors.vinoBoton,
+              ),
               onPressed: onBoton,
               child: Text(textoBoton!),
             ),
@@ -411,7 +495,12 @@ class EstadoVacio extends StatelessWidget {
 }
 
 class FiltroChip extends StatelessWidget {
-  const FiltroChip({super.key, required this.texto, required this.activo, required this.onTap});
+  const FiltroChip({
+    super.key,
+    required this.texto,
+    required this.activo,
+    required this.onTap,
+  });
 
   final String texto;
   final bool activo;
@@ -425,7 +514,10 @@ class FiltroChip extends StatelessWidget {
         label: Text(texto),
         selected: activo,
         selectedColor: CrediColors.vinoBoton,
-        labelStyle: TextStyle(color: activo ? Colors.white : CrediColors.texto, fontWeight: FontWeight.w700),
+        labelStyle: TextStyle(
+          color: activo ? Colors.white : CrediColors.texto,
+          fontWeight: FontWeight.w700,
+        ),
         showCheckmark: false,
         onSelected: (_) => onTap(),
       ),

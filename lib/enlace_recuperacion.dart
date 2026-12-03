@@ -2,7 +2,10 @@ import 'package:http/http.dart' as http;
 
 /// Tokens que trae el botón del correo de recuperación.
 class TokensRecuperacion {
-  const TokensRecuperacion({required this.accessToken, required this.refreshToken});
+  const TokensRecuperacion({
+    required this.accessToken,
+    required this.refreshToken,
+  });
 
   final String accessToken;
   final String refreshToken;
@@ -47,14 +50,19 @@ Future<TokensRecuperacion?> tokensDeEnlacePegado(
   }
 
   final host = uri.host.toLowerCase();
-  final permitido = host.endsWith('supabase.co') || host == 'localhost' || host == '127.0.0.1';
+  final permitido =
+      host.endsWith('supabase.co') ||
+      host == 'localhost' ||
+      host == '127.0.0.1';
   if (!permitido) return null;
 
   final ubicacion = await (leerUbicacion ?? _ubicacionSinSeguir)(uri);
   if (ubicacion == null || ubicacion.isEmpty) return null;
   final destino = Uri.tryParse(ubicacion);
   if (destino == null) return tokensDeFragmento(ubicacion);
-  return tokensDeFragmento(destino.fragment.isNotEmpty ? destino.fragment : ubicacion);
+  return tokensDeFragmento(
+    destino.fragment.isNotEmpty ? destino.fragment : ubicacion,
+  );
 }
 
 Future<String?> _ubicacionSinSeguir(Uri url) async {
@@ -62,7 +70,9 @@ Future<String?> _ubicacionSinSeguir(Uri url) async {
   try {
     final peticion = http.Request('GET', url);
     peticion.followRedirects = false;
-    final respuesta = await cliente.send(peticion).timeout(const Duration(seconds: 20));
+    final respuesta = await cliente
+        .send(peticion)
+        .timeout(const Duration(seconds: 20));
     return respuesta.headers['location'];
   } finally {
     cliente.close();

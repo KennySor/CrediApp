@@ -82,12 +82,17 @@ Future<bool> registrarActividadNube({
 }) async {
   if (!_supabaseListo()) return false;
   try {
-    await Supabase.instance.client.rpc('registrar_actividad_admin', params: {
-      'p_accion': accion,
-      'p_tipo': tipo,
-      'p_fecha': fecha,
-      'p_hora': hora,
-    }).timeout(const Duration(seconds: 8));
+    await Supabase.instance.client
+        .rpc(
+          'registrar_actividad_admin',
+          params: {
+            'p_accion': accion,
+            'p_tipo': tipo,
+            'p_fecha': fecha,
+            'p_hora': hora,
+          },
+        )
+        .timeout(const Duration(seconds: 8));
     return true;
   } catch (e) {
     debugPrint('No se registró la actividad compartida: $e');

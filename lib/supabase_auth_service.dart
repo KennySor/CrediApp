@@ -1,4 +1,3 @@
-
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -37,10 +36,7 @@ class SupabaseAuthService {
     return _client.auth.signUp(
       email: correo.trim().toLowerCase(),
       password: clave,
-      data: {
-        'nombre': nombre.trim(),
-        'telefono': telefono.trim(),
-      },
+      data: {'nombre': nombre.trim(), 'telefono': telefono.trim()},
     );
   }
 
@@ -74,9 +70,7 @@ class SupabaseAuthService {
 
   /// Actualiza la contraseña de la cuenta autenticada.
   Future<UserResponse> actualizarClave(String nuevaClave) {
-    return _client.auth.updateUser(
-      UserAttributes(password: nuevaClave),
-    );
+    return _client.auth.updateUser(UserAttributes(password: nuevaClave));
   }
 
   /// Solicita el cambio de correo. Supabase envía un enlace de confirmación
@@ -103,9 +97,9 @@ class SupabaseAuthService {
   /// Pide el correo sin PKCE, para que el botón traiga la sesión a CrediAPP.
   Future<void> recuperarClave(String correo) async {
     final destino = correo.trim().toLowerCase();
-    final uri = Uri.parse('$_supabaseUrl/auth/v1/recover').replace(
-      queryParameters: {'redirect_to': destinoRecuperacion},
-    );
+    final uri = Uri.parse(
+      '$_supabaseUrl/auth/v1/recover',
+    ).replace(queryParameters: {'redirect_to': destinoRecuperacion});
     final respuesta = await http.post(
       uri,
       headers: const {
@@ -121,7 +115,8 @@ class SupabaseAuthService {
     try {
       final data = jsonDecode(respuesta.body);
       if (data is Map) {
-        final texto = data['msg'] ?? data['message'] ?? data['error_description'];
+        final texto =
+            data['msg'] ?? data['message'] ?? data['error_description'];
         if (texto != null && texto.toString().trim().isNotEmpty) {
           mensaje = texto.toString();
         }

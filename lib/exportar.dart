@@ -28,7 +28,9 @@ Future<void> guardarArchivoExcel(
     );
     if (ruta == null) return;
     messenger.showSnackBar(
-      const SnackBar(content: Text('Archivo guardado. Ábrelo con Excel o Google Sheets.')),
+      const SnackBar(
+        content: Text('Archivo guardado. Ábrelo con Excel o Google Sheets.'),
+      ),
     );
   } catch (_) {
     messenger.showSnackBar(

@@ -47,15 +47,8 @@ String? validarNumeroDocumento(
 const fotosDocumentoMinimo = 2;
 const fotosDocumentoMaximo = 3;
 
-/// Fotos de las dos caras, o un PDF.
-String? validarArchivosDocumento({
-  required int fotos,
-  required bool tienePdf,
-  bool modoPdf = false,
-}) {
-  if (modoPdf) {
-    return tienePdf ? null : 'Falta el PDF del documento.';
-  }
+/// Solo fotos: las dos caras del documento (la tercera es opcional).
+String? validarArchivosDocumento({required int fotos}) {
   if (fotos < fotosDocumentoMinimo) {
     return 'Faltan las dos caras del documento. Puedes agregar una tercera foto.';
   }

@@ -47,7 +47,10 @@ begin
            join public.prestamos pr on pr.id = cu.prestamo_id
           where pr.cliente_id = cl.id
             and cu.fecha_vencimiento < current_date
-            and cu.estado_cuota <> 'pagada') as cuotas_vencidas
+            and cu.estado_cuota <> 'pagada') as cuotas_vencidas,
+        cl.verificacion_documento as verificacion,
+        coalesce(to_char(cl.consentimiento_datos_en at time zone 'America/Lima',
+                         'DD/MM/YYYY HH24:MI'), '') as consentimiento
       from public.clientes cl
       left join public.prestamistas pt on pt.id = cl.usuario_id
       where p_prestamista is null or cl.usuario_id = p_prestamista

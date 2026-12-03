@@ -1,86 +1,159 @@
 # CrediAPP
 
-Aplicación móvil Flutter para el **Sistema de Gestión y Control de Préstamos (SGCP / STCP)**.
+Aplicación móvil Flutter para el **Sistema de Gestión y Control de Préstamos (SGCP)** de
+pequeños prestamistas. Usa **Supabase** (autenticación, base de datos y funciones) como backend.
 
-Prototipo funcional basado en las pantallas del Avance de Proyecto Final 2 (Grupo 2 - UTP).
+Proyecto del curso Integrador I: Sistemas - Software, Universidad Tecnológica del Perú (Grupo 2).
+
+## Roles
+
+| Rol | Qué hace |
+|---|---|
+| **Prestamista** | Registra clientes, da préstamos, cobra cuotas, firma el compromiso de pago y guarda capturas de pago. Solo ve lo suyo. |
+| **Administrador** | Supervisa a todos los prestamistas, revisa el documento de cada cliente, define los límites del sistema y ve el historial de acciones. Entra desde la pestaña «Administrador» del login. |
+
+Una cuenta de administrador no puede entrar por la pestaña «Prestamista». Las cuentas las elimina
+solo el administrador (los prestamistas no pueden borrar la suya).
 
 ## Qué incluye
 
-- Login, crear cuenta y recuperar contraseña
-- Menú principal / cartera
-- Clientes, historial y estado de préstamos
-- Préstamos, cronograma, detalle y observaciones
-- Registro de pagos, cuotas por cobrar e historial
-- Recordatorios y notificaciones
-- Cobros por periodo y resumen general
-- Perfil y cierre de sesión
+**Prestamista**
+- Login, crear cuenta, recuperar contraseña y verificación por correo.
+- Clientes con documento (DNI o carné de extranjería) y fotos del documento.
+- Préstamos numerados por prestamista (#1, #2, …) con frecuencia diaria, semanal, quincenal o mensual.
+- Cronograma de cuotas, cobros, recargos, historial de pagos y capturas de pago.
+- Compromiso de pago: se firma en pantalla o se imprime (PDF/Word).
+- Recordatorios y notificaciones de cuotas por vencer.
+- Anotaciones que quedan pendientes y se suben cuando vuelve la conexión.
 
-Los datos son locales en memoria (demo académica, sin backend).
+**Administrador**
+- Panel con totales, alertas y cuotas vencidas.
+- Prestamistas: suspender, reactivar, eliminar la cuenta o editar su nombre y teléfono (por ejemplo, si la cuenta pasa a otra persona).
+- Clientes de cualquier prestamista: puede eliminar cualquiera. Si el cliente tiene préstamos, se borran también sus cuotas, pagos y comprobantes. Queda en el historial.
+- Clientes de todos los prestamistas, con su cronograma, pagos y capturas de pago.
+- Revisión del documento de cada cliente (Pendiente / Verificado / Rechazado).
+- Parámetros del sistema (monto, interés y cuotas máximos, intentos de login, recordatorios).
+- Historial de acciones del administrador.
+
+## Reglas del negocio
+
+- Hasta **2 préstamos vigentes** por cliente a la vez.
+- Máximo **S/ 10,000** por préstamo nuevo (el administrador puede bajarlo, no subirlo).
+- Máximo de cuotas según la frecuencia (diaria 60, semanal 52, quincenal 24, mensual 12) y el tope del administrador.
+- No se da un préstamo a un cliente con una cuota vencida sin pagar.
+- No se da un préstamo a un cliente sin documento verificado.
+- Los términos de un préstamo registrado (monto, interés, cuotas, frecuencia, fecha) no se pueden cambiar.
+
+Estas reglas se aplican **en la app y también en la base de datos** (triggers de
+`supabase/reglas_prestamos.sql`), así que no se pueden saltar usando la API directamente.
+
+## Validación del documento del cliente
+
+Cada cliente nuevo pasa por varias capas gratuitas. Ninguna prueba por sí sola que el documento
+sea auténtico; juntas reducen el riesgo:
+
+1. **Dígito verificador del DNI**: se calcula con el algoritmo del documento y se compara con el que escribe el prestamista.
+2. **Lectura de la foto (OCR en el teléfono, Google ML Kit)**: la foto debe mostrar el mismo número que se escribió. La foto no sale del teléfono para esta revisión.
+   - Si muestra otro número, no se guarda.
+   - Si muestra el mismo, el cliente queda **verificado** automáticamente.
+   - Si no se puede leer (borrosa, con reflejo), el cliente queda **pendiente** y lo revisa el administrador.
+3. **Revisión del administrador**: ve las fotos y puede verificar, rechazar o dejar pendiente. Un cliente pendiente o rechazado no puede recibir préstamos.
+4. **Consentimiento**: el prestamista confirma que el cliente autoriza guardar su documento; se guarda la fecha y hora.
+5. **Constancia de acceso**: cada vez que el administrador abre el documento de un cliente queda en el historial.
+
+Solo se aceptan **fotos** (no PDF), para que la lectura de la foto siempre se aplique.
+
+## Pasar una cuenta a otra persona
+
+Si un prestamista renuncia y su cuenta pasa a un empleado nuevo:
+
+1. **Suspender** la cuenta (el antiguo empleado deja de ver datos).
+2. **Editar datos**: nombre y teléfono. La próxima vez que se abra la app con esa cuenta, se copian al teléfono (menús, saludo y firma de los mensajes de cobro).
+3. **Cambiar el correo de acceso** en Supabase → Authentication → Users. Esto no se puede hacer desde la app porque requiere la clave de servicio, que nunca va en el código.
+4. **Restablecer contraseña** desde el panel, y luego **Reactivar**.
+
+Los clientes y préstamos se quedan en la cuenta, así que el empleado nuevo continúa la cartera. Ojo: el historial seguirá a nombre de la misma cuenta; las acciones del administrador quedan registradas con el nombre anterior y el nuevo.
+
+## Seguridad y límites conocidos
+
+Lo que sí hay:
+- Cada tabla de operación tiene RLS por usuario y la cuenta debe estar activa.
+- Las funciones del administrador son `security definer` y exigen `es_administrador()`.
+- Las reglas de préstamos, el aislamiento entre prestamistas y la protección del estado de verificación viven en la base de datos.
+- Un prestamista puede eliminar un cliente solo si no tiene préstamos (por ejemplo, un registro hecho por error). Esta regla está en la base de datos, no solo en la pantalla.
+- La clave publicable de Supabase va en el código por diseño; la protección real son las políticas RLS.
+
+Lo que **no** hay (se declara como mejora futura):
+- **No se verifica contra RENIEC.** La consulta oficial es de pago o por convenio. Un DNI falso con un número bien escrito y una foto coherente puede pasar los controles automáticos; por eso existe la revisión del administrador.
+- **La verificación automática por OCR la aplica la app.** El servidor acepta el paso de «pendiente» a «verificado» para clientes propios con fotos guardadas, pero no repite la lectura de la foto.
+- **Las fotos del documento se guardan como texto en la base de datos**, con el cifrado en reposo que ofrece Supabase, pero sin cifrado adicional propio. Falta una política formal de retención y la revisión legal bajo la Ley 29733 de Protección de Datos Personales.
+- Los pagos se registran con las funciones `registrar_pago_cuota` y `sumar_recargo_cuota` de la base. Su código no está versionado en este repositorio y no se ha auditado desde aquí.
+- El préstamo y sus cuotas se guardan en dos pasos. Si falla el segundo, la app borra el préstamo recién creado; no es una transacción única.
+- La sincronización entre dispositivos y las anotaciones pendientes no tienen resolución de conflictos si dos dispositivos editan lo mismo.
 
 ## Requisitos
 
-- Flutter SDK 3.x
-- Android SDK (para APK) o Chrome (para vista web)
+- Flutter 3.38.x (Dart 3.10.x) y Android SDK para generar el APK.
+- Un proyecto de Supabase con el esquema y las funciones del equipo.
+
+> El repositorio fija `image: 4.8.0` porque `pdf` 3.12 necesita `archive` menor a 4.1.
+> Después de actualizar, ejecuta `flutter pub get` (el `pubspec.lock` del repositorio puede estar desfasado).
 
 ## Cómo ejecutar
 
 ```bash
-cd crediapp
 flutter pub get
 flutter run
 ```
 
-En Chrome:
-
-```bash
-flutter run -d chrome
-```
-
-## Generar APK
+Generar el APK:
 
 ```bash
 flutter build apk --release
 ```
 
-El APK queda en:
+El APK queda en `build/app/outputs/flutter-apk/app-release.apk`.
 
-`build/app/outputs/flutter-apk/app-release.apk`
+## Base de datos (Supabase)
 
-## Demo
+Los scripts están en `supabase/`. Se pegan en **SQL Editor** y se pueden volver a ejecutar.
 
-- Correo: `rosa.delgado@prestamosya.pe`
-- Contraseña: cualquiera (ej. `12345678`)
+| Script | Para qué |
+|---|---|
+| `actualizacion_v1_12.sql` | **Lo último**: eliminar clientes (prestamista solo sin préstamos; administrador cualquiera). Ejecutar después de la v1.11. |
+| `actualizacion_v1_11.sql` | El administrador edita nombre y teléfono de un prestamista. Ejecutar después de la v1.10. |
+| `actualizacion_v1_10.sql` | Verificación del documento, consentimiento y reglas de préstamos en la base. Ejecutar antes que la v1.11. |
+| `verificacion_documento.sql`, `reglas_prestamos.sql` | Las dos partes de `actualizacion_v1_10.sql`, por separado (verificación primero). |
+| `actualizacion_v1_7.sql` | Número de préstamo por prestamista, compromiso digital y cronograma del admin. |
+| `clientes_admin.sql`, `historial_cliente_admin.sql`, `cronograma_admin.sql` | Consultas del administrador. |
+| `comprobantes_admin.sql`, `comprobantes_pago.sql` | Capturas de pago. |
+| `cuentas_solo_admin.sql` | Solo el administrador elimina cuentas. |
+| `parametros_nube.sql` | Límites del sistema e historial del administrador. |
 
-## Estructura principal
+No ejecutes scripts que reemplacen `es_administrador()`: en el proyecto del equipo esa función
+define quién es administrador y no debe cambiarse.
 
-```text
-lib/
-  main.dart         # entrada de la app
-  theme.dart        # colores y tema CrediAPP
-  data.dart         # modelos y datos demo
-  widgets.dart      # componentes reutilizables
-  screens.dart      # pantallas del prototipo
-  auth_service.dart # Control TDD (reglas RF001/RF002/RF003)
-test/
-  auth_service_test.dart  # CP del Excel (Arrange-Act-Assert)
+## Pruebas
+
+```bash
+flutter analyze
+flutter test
 ```
 
-## TDD (como el ejemplo de la profesora)
+Las pruebas cubren la validación del DNI, la lectura de la foto, las reglas de préstamos y
+recargos, el rol de administrador (con un repositorio falso en memoria), el compromiso de pago
+y el PDF.
 
-Misma idea que `tdd-cajero/flutter-dart`:
+### TDD del curso
 
-1. **Service (Control)** = reglas de negocio
-2. **Repository (DAO)** = acceso a datos
-3. **FakeRepository** = falso en memoria (solo tests)
-4. Cada test ≈ filas del Excel `Casos_de_Prueba_RF001_RF050...`
-
-### Archivos TDD
+Misma idea que `tdd-cajero/flutter-dart`: servicio (control) con las reglas, repositorio (acceso a
+datos) y un repositorio falso en memoria para las pruebas. Cada prueba corresponde a una fila del
+Excel de casos de prueba.
 
 ```text
 lib/
   auth_service.dart
   tdd/
-    tdd_common.dart
     recuperacion_service.dart   # RF004-RF005
     cliente_service.dart        # RF006-RF011
     prestamo_service.dart       # RF012-RF024 + RF049-RF050
@@ -92,10 +165,24 @@ test/
   tdd/all_rf_tdd_test.dart
 ```
 
-Correr todos los tests TDD:
+## Estructura principal
 
-```bash
-flutter test test/auth_service_test.dart test/tdd/all_rf_tdd_test.dart
+```text
+lib/
+  main.dart                  # entrada de la app
+  acceso.dart                # al iniciar sesión decide: admin, prestamista o suspendido
+  screens.dart               # pantallas del prestamista
+  admin_screens.dart         # pantallas del administrador
+  admin_data.dart            # modelos y acceso a datos del administrador
+  data.dart                  # modelos y estado de la app
+  recargo.dart               # reglas de préstamos vigentes y recargos
+  validaciones.dart          # validaciones de montos, interés y cuotas
+  dni_verificador.dart       # dígito verificador del DNI
+  ocr_documento.dart         # lectura de la foto del documento
+  documentos_cliente.dart    # fotos del documento
+  compromiso*.dart, pdf_compromiso.dart, docx_compromiso.dart  # compromiso de pago
+supabase/                    # scripts SQL
+test/                        # pruebas
 ```
 
 ## Curso
@@ -103,43 +190,3 @@ flutter test test/auth_service_test.dart test/tdd/all_rf_tdd_test.dart
 Universidad Tecnológica del Perú  
 Curso Integrador I: Sistemas - Software  
 Grupo 2
-
-## Rol administrador
-
-Archivos:
-
-```text
-lib/
-  acceso.dart         # al iniciar sesión decide: admin, prestamista o suspendido
-  admin_data.dart     # modelos, AdminApi (Supabase) y AdminStore
-  admin_screens.dart  # interfaz del admin
-test/
-  admin_store_test.dart  # tests con FakeAdminApi
-```
-
-### Requisito: script SQL en Supabase
-
-Ejecutar `CrediAPP-admin-adaptado-v2.sql` en el SQL Editor de Supabase. La app usa sus funciones:
-
-| Función SQL | Dónde se usa |
-|---|---|
-| `mi_estado_cuenta()` | Login: bloquea cuentas suspendidas |
-| `registrar_ficha_prestamista()` | Login: crea la ficha de prestamistas nuevos |
-| `listar_prestamistas()` | Panel, Usuarios y Reportes |
-| `detalle_prestamista()` | Detalle de un prestamista |
-| `cambiar_estado_prestamista()` | Suspender / reactivar |
-
-### Cuenta de administrador
-
-El admin es **`administrador@crediapp.pe`** (lo define `es_administrador()` en el SQL y
-`correoAdministrador` en `admin_data.dart`; si se cambia, cambiar en ambos).
-Crearla en Supabase: Authentication > Users > Add user, marcando *Auto Confirm User*.
-
-### Pantallas del admin
-
-- **Panel**: prestamistas activos, clientes, monto colocado, cuotas vencidas, alertas.
-- **Usuarios**: buscar/filtrar prestamistas, ver su cartera y préstamos, suspender o
-  reactivar, enviar enlace de recuperación de contraseña.
-- **Reportes**: estado de prestamistas, monto colocado y cuotas vencidas por prestamista.
-- **Actividad**: acciones del admin en la sesión (no se guardan en Supabase).
-- **Perfil**: parámetros del sistema (vista previa, no se aplican aún), seguridad, salir.

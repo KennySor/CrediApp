@@ -39,16 +39,21 @@ class PagoService {
     }
     try {
       final p = await _prestamos.buscarPorId(prestamoId);
-      if (p == null) return const Resultado('NO_ENCONTRADO', 'Préstamo no encontrado');
+      if (p == null)
+        return const Resultado('NO_ENCONTRADO', 'Préstamo no encontrado');
 
       CuotaTdd? cuota;
       for (final c in p.cuotas) {
         if (c.numero == cuotaNumero) cuota = c;
       }
-      if (cuota == null) return const Resultado('CUOTA_NO_ENCONTRADA', 'Cuota no encontrada');
+      if (cuota == null)
+        return const Resultado('CUOTA_NO_ENCONTRADA', 'Cuota no encontrada');
 
       if (monto > p.saldo + 0.001) {
-        return const Resultado('EXCEDE_SALDO', 'El monto excede el saldo pendiente');
+        return const Resultado(
+          'EXCEDE_SALDO',
+          'El monto excede el saldo pendiente',
+        );
       }
 
       if (monto + 0.001 < cuota.monto) {
@@ -63,29 +68,42 @@ class PagoService {
         p.estado = EstadoPrestamoTdd.cancelado;
       }
 
-      await _pagos.registrar(PagoTdd(
-        prestamoId: prestamoId,
-        cuotaNumero: cuotaNumero,
-        monto: monto,
-        fecha: fecha,
-      ));
+      await _pagos.registrar(
+        PagoTdd(
+          prestamoId: prestamoId,
+          cuotaNumero: cuotaNumero,
+          monto: monto,
+          fecha: fecha,
+        ),
+      );
       await _prestamos.actualizar(p);
       return Resultado('OK', 'Pago registrado', dato: p, ok: true);
     } on ConexionException {
-      return const Resultado('ERROR_CONEXION', 'Error de conexión al registrar el pago');
+      return const Resultado(
+        'ERROR_CONEXION',
+        'Error de conexión al registrar el pago',
+      );
     }
   }
 
   Future<Resultado<List<PagoTdd>>> historial(String prestamoId) async {
     try {
       final h = await _pagos.historial(prestamoId);
-      return Resultado('OK', h.isEmpty ? 'Sin pagos' : 'Historial de pagos', dato: h, ok: true);
+      return Resultado(
+        'OK',
+        h.isEmpty ? 'Sin pagos' : 'Historial de pagos',
+        dato: h,
+        ok: true,
+      );
     } on ConexionException {
       return const Resultado('TIMEOUT', 'Servicio no disponible');
     }
   }
 
-  Resultado<List<CuotaTdd>> cuotasPorEstado(PrestamoTdd p, EstadoCuotaTdd estado) {
+  Resultado<List<CuotaTdd>> cuotasPorEstado(
+    PrestamoTdd p,
+    EstadoCuotaTdd estado,
+  ) {
     final lista = p.cuotas.where((c) => c.estado == estado).toList();
     return Resultado('OK', 'Cuotas filtradas', dato: lista, ok: true);
   }

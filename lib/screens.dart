@@ -11,9 +11,10 @@ import 'auth_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 import 'dart:convert';
-import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import 'compromiso.dart';
+import 'dni_verificador.dart';
+import 'ocr_documento.dart';
 import 'compromiso_page.dart';
 import 'comprobantes_pago.dart';
 import 'cronograma_preview.dart';
@@ -44,9 +45,6 @@ class _LoginPageState extends State<LoginPage> {
   final clave = TextEditingController();
 
   static const _correoAdmin = 'administrador@crediapp.pe';
-  // SOLO PARA LA DEMOSTRACIÓN: deja la contraseña del administrador escrita
-  // en el login. Para quitarlo, dejar esta constante vacía ('').
-  static const _claveDemoAdmin = '';
   bool _modoAdmin = false;
 
   bool _ingresando = false;
@@ -63,7 +61,6 @@ class _LoginPageState extends State<LoginPage> {
     setState(() {
       _modoAdmin = true;
       correo.text = _correoAdmin;
-      clave.text = _claveDemoAdmin;
     });
   }
 
@@ -131,7 +128,6 @@ class _LoginPageState extends State<LoginPage> {
       clave.clear();
       if (admin) {
         correo.text = _correoAdmin;
-        clave.text = _claveDemoAdmin;
       } else if (correo.text.trim().toLowerCase() == _correoAdmin) {
         correo.clear();
       }
@@ -141,6 +137,16 @@ class _LoginPageState extends State<LoginPage> {
   Future<void> _entrar() async {
     if (_ingresando || _segundosRestantes > 0) return;
     if (!_form.currentState!.validate()) return;
+
+    // La cuenta de administrador solo entra por la pestaña «Administrador».
+    if (!_modoAdmin && esCorreoAdmin(correo.text)) {
+      clave.clear();
+      aviso(
+        context,
+        'Esa cuenta es de administrador. Entra desde la pestaña «Administrador».',
+      );
+      return;
+    }
 
     setState(() => _ingresando = true);
 
@@ -152,12 +158,27 @@ class _LoginPageState extends State<LoginPage> {
 
       if (!mounted) return;
 
+      if (!_modoAdmin &&
+          await esAdmin(Supabase.instance.client.auth.currentUser)) {
+        await supabaseAuthService.cerrarSesion();
+        if (!mounted) return;
+        clave.clear();
+        aviso(
+          context,
+          'Esa cuenta es de administrador. Entra desde la pestaña «Administrador».',
+        );
+        return;
+      }
+
       if (_modoAdmin &&
           !await esAdmin(Supabase.instance.client.auth.currentUser)) {
         await supabaseAuthService.cerrarSesion();
         if (!mounted) return;
         clave.clear();
-        aviso(context, 'Esa cuenta no es de administrador. Elige «Prestamista» para entrar.');
+        aviso(
+          context,
+          'Esa cuenta no es de administrador. Elige «Prestamista» para entrar.',
+        );
         return;
       }
 
@@ -170,7 +191,8 @@ class _LoginPageState extends State<LoginPage> {
         context,
         MaterialPageRoute(
           builder: (_) => PuertaSesion(
-            token: Supabase.instance.client.auth.currentSession?.accessToken ?? '',
+            token:
+                Supabase.instance.client.auth.currentSession?.accessToken ?? '',
           ),
         ),
       );
@@ -182,7 +204,10 @@ class _LoginPageState extends State<LoginPage> {
 
       if (_intentosFallidos >= adminStore.parametros.intentosLogin) {
         _iniciarBloqueo();
-        aviso(context, 'Cuenta bloqueada por ${adminStore.parametros.segundosBloqueo} segundos');
+        aviso(
+          context,
+          'Cuenta bloqueada por ${adminStore.parametros.segundosBloqueo} segundos',
+        );
       } else if (e.statusCode == '400' || e.statusCode == '401') {
         aviso(context, 'Correo o contraseña incorrectos');
       } else {
@@ -213,181 +238,193 @@ class _LoginPageState extends State<LoginPage> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
             child: ListView(
-          padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
-          children: [
-            Center(
-              child: CircleAvatar(
-                radius: 36,
-                backgroundColor: CrediColors.vinoBoton,
-                child: Text(
-                  'CA',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 22,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Center(
-              child: Text.rich(
-                TextSpan(
-                  style: TextStyle(
-                    fontSize: 30,
-                    fontWeight: FontWeight.w800,
-                    color: CrediColors.texto,
-                  ),
-                  children: [
-                    TextSpan(text: 'Credi'),
-                    TextSpan(
-                      text: 'APP',
-                      style: TextStyle(color: CrediColors.vino),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Center(
-              child: Text(
-                'Gestión y control de préstamos',
-                style: TextStyle(color: CrediColors.muted),
-              ),
-            ),
-            const SizedBox(height: 22),
-            SegmentedButton<bool>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                  value: false,
-                  icon: Icon(Icons.person_outline),
-                  label: Text('Prestamista'),
-                ),
-                ButtonSegment(
-                  value: true,
-                  icon: Icon(Icons.admin_panel_settings_outlined),
-                  label: Text('Administrador'),
-                ),
-              ],
-              selected: {_modoAdmin},
-              onSelectionChanged: _ingresando ? null : (v) => _cambiarModo(v.first),
-            ),
-            if (_modoAdmin)
-              Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: Text(
-                  'La cuenta y la contraseña del administrador ya están puestas: solo toca Entrar.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: CrediColors.muted, fontSize: 13),
-                ),
-              ),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.fromLTRB(18, 22, 18, 18),
-              decoration: BoxDecoration(
-                color: CrediColors.superficie,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: CrediColors.borde),
-              ),
-              child: Form(
-                key: _form,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Campo(
-                      label: 'Correo electrónico',
-                      controller: correo,
-                      readOnly: _modoAdmin,
-                      hint: 'nombre@correo.com',
-                      keyboard: TextInputType.emailAddress,
-                      autofillHints: const [AutofillHints.email],
-                      prefixIcon: const Icon(Icons.mail_outline),
-                      validator: vCorreo,
-                    ),
-                    CampoClave(
-                      label: 'Contraseña',
-                      controller: clave,
-                      hint: 'Tu contraseña',
-                      autofillHints: const [AutofillHints.password],
-                      validator: (v) =>
-                          (v == null || v.isEmpty) ? 'Ingresa tu contraseña' : null,
-                    ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
-                        onPressed: _ingresando
-                            ? null
-                            : () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => RecuperarPage(
-                                      correoInicial: correo.text.trim(),
-                                    ),
-                                  ),
-                                ),
-                        child: Text(
-                          '¿Olvidaste tu contraseña?',
-                          style: TextStyle(color: CrediColors.vino),
-                        ),
+              padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
+              children: [
+                Center(
+                  child: CircleAvatar(
+                    radius: 36,
+                    backgroundColor: CrediColors.vinoBoton,
+                    child: Text(
+                      'CA',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 22,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    BotonVino(
-                      texto: _segundosRestantes > 0
-                          ? 'Bloqueado (${_segundosRestantes}s)'
-                          : (_modoAdmin ? 'Entrar como administrador' : 'Iniciar sesión'),
-                      cargando: _ingresando,
-                      onPressed: _segundosRestantes > 0 || _ingresando ? null : _entrar,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Center(
+                  child: Text.rich(
+                    TextSpan(
+                      style: TextStyle(
+                        fontSize: 30,
+                        fontWeight: FontWeight.w800,
+                        color: CrediColors.texto,
+                      ),
+                      children: [
+                        TextSpan(text: 'Credi'),
+                        TextSpan(
+                          text: 'APP',
+                          style: TextStyle(color: CrediColors.vino),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Center(
+                  child: Text(
+                    'Gestión y control de préstamos',
+                    style: TextStyle(color: CrediColors.muted),
+                  ),
+                ),
+                const SizedBox(height: 22),
+                SegmentedButton<bool>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(
+                      value: false,
+                      icon: Icon(Icons.person_outline),
+                      label: Text('Prestamista'),
+                    ),
+                    ButtonSegment(
+                      value: true,
+                      icon: Icon(Icons.admin_panel_settings_outlined),
+                      label: Text('Administrador'),
                     ),
                   ],
+                  selected: {_modoAdmin},
+                  onSelectionChanged: _ingresando
+                      ? null
+                      : (v) => _cambiarModo(v.first),
                 ),
-              ),
-            ),
+                if (_modoAdmin)
+                  Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Tu cuenta de administrador ya está puesta: solo escribe la contraseña.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: CrediColors.muted, fontSize: 13),
+                    ),
+                  ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.fromLTRB(18, 22, 18, 18),
+                  decoration: BoxDecoration(
+                    color: CrediColors.superficie,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: CrediColors.borde),
+                  ),
+                  child: Form(
+                    key: _form,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Campo(
+                          label: 'Correo electrónico',
+                          controller: correo,
+                          readOnly: _modoAdmin,
+                          hint: 'nombre@correo.com',
+                          keyboard: TextInputType.emailAddress,
+                          autofillHints: const [AutofillHints.email],
+                          prefixIcon: const Icon(Icons.mail_outline),
+                          validator: vCorreo,
+                        ),
+                        CampoClave(
+                          label: 'Contraseña',
+                          controller: clave,
+                          hint: 'Tu contraseña',
+                          autofillHints: const [AutofillHints.password],
+                          validator: (v) => (v == null || v.isEmpty)
+                              ? 'Ingresa tu contraseña'
+                              : null,
+                        ),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: _ingresando
+                                ? null
+                                : () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => RecuperarPage(
+                                        correoInicial: correo.text.trim(),
+                                      ),
+                                    ),
+                                  ),
+                            child: Text(
+                              '¿Olvidaste tu contraseña?',
+                              style: TextStyle(color: CrediColors.vino),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        BotonVino(
+                          texto: _segundosRestantes > 0
+                              ? 'Bloqueado (${_segundosRestantes}s)'
+                              : (_modoAdmin
+                                    ? 'Entrar como administrador'
+                                    : 'Iniciar sesión'),
+                          cargando: _ingresando,
+                          onPressed: _segundosRestantes > 0 || _ingresando
+                              ? null
+                              : _entrar,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
 
-            if (!_modoAdmin) ...[
-            const SizedBox(height: 18),
-            Center(
-              child: Text(
-                '¿No tienes cuenta?',
-                style: TextStyle(color: CrediColors.muted),
-              ),
-            ),
-            const SizedBox(height: 10),
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size.fromHeight(52),
-                backgroundColor: CrediColors.superficie,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              onPressed: _ingresando
-                  ? null
-                  : () {
-                      if (!adminStore.parametros.registroAbierto) {
-                        aviso(context, 'El administrador cerró el registro de cuentas nuevas.');
-                        return;
-                      }
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const RegistroPage()),
-                      );
-                    },
-              child: Text(
-                'Crear cuenta',
-                style: TextStyle(
-                  color: CrediColors.texto,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            ],
-          ],
-        ),
+                if (!_modoAdmin) ...[
+                  const SizedBox(height: 18),
+                  Center(
+                    child: Text(
+                      '¿No tienes cuenta?',
+                      style: TextStyle(color: CrediColors.muted),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(52),
+                      backgroundColor: CrediColors.superficie,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    onPressed: _ingresando
+                        ? null
+                        : () {
+                            if (!adminStore.parametros.registroAbierto) {
+                              aviso(
+                                context,
+                                'El administrador cerró el registro de cuentas nuevas.',
+                              );
+                              return;
+                            }
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const RegistroPage(),
+                              ),
+                            );
+                          },
+                    child: Text(
+                      'Crear cuenta',
+                      style: TextStyle(
+                        color: CrediColors.texto,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         ),
+      ),
     );
   }
 }
@@ -564,69 +601,79 @@ class _RegistroPageState extends State<RegistroPage> {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 440),
                 child: Form(
-              key: _form,
-              autovalidateMode: AutovalidateMode.onUserInteraction,
-              child: ListView(
-                padding: const EdgeInsets.all(20),
-                children: [
-                  if (_mostrarAvisoBorrador)
-                    Padding(
-                      padding: EdgeInsets.only(bottom: 12),
-                      child: Text(
-                        'Recuperamos lo que ya habías escrito. Por seguridad, la contraseña hay que escribirla otra vez.',
-                        style: TextStyle(color: CrediColors.muted, height: 1.35),
+                  key: _form,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  child: ListView(
+                    padding: const EdgeInsets.all(20),
+                    children: [
+                      if (_mostrarAvisoBorrador)
+                        Padding(
+                          padding: EdgeInsets.only(bottom: 12),
+                          child: Text(
+                            'Recuperamos lo que ya habías escrito. Por seguridad, la contraseña hay que escribirla otra vez.',
+                            style: TextStyle(
+                              color: CrediColors.muted,
+                              height: 1.35,
+                            ),
+                          ),
+                        ),
+                      Campo(
+                        label: 'Nombre completo',
+                        controller: nombre,
+                        hint: 'María López',
+                        validator: vNombre,
                       ),
-                    ),
-                  Campo(
-                    label: 'Nombre completo',
-                    controller: nombre,
-                    hint: 'María López',
-                    validator: vNombre,
-                  ),
-                  Campo(
-                    label: 'Correo electrónico',
-                    controller: correo,
-                    hint: 'nombre@correo.com',
-                    keyboard: TextInputType.emailAddress,
-                    validator: vCorreo,
-                  ),
+                      Campo(
+                        label: 'Correo electrónico',
+                        controller: correo,
+                        hint: 'nombre@correo.com',
+                        keyboard: TextInputType.emailAddress,
+                        validator: vCorreo,
+                      ),
 
-                  Campo(
-                    label: 'Celular',
-                    controller: telefono,
-                    hint: '987654321',
-                    ayuda: '9 dígitos, empieza con 9. Es obligatorio.',
-                    keyboard: TextInputType.phone,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(9)],
-                    validator: (v) => errorCelular(v),
-                  ),
+                      Campo(
+                        label: 'Celular',
+                        controller: telefono,
+                        hint: '987654321',
+                        ayuda: '9 dígitos, empieza con 9. Es obligatorio.',
+                        keyboard: TextInputType.phone,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(9),
+                        ],
+                        validator: (v) => errorCelular(v),
+                      ),
 
-                  CampoClave(
-                    label: 'Contraseña',
-                    controller: clave,
-                    hint: 'Ej. Clave123!',
-                    requisitos: true,
-                    autofillHints: const [AutofillHints.newPassword],
-                    validator: vClaveNueva,
+                      CampoClave(
+                        label: 'Contraseña',
+                        controller: clave,
+                        hint: 'Ej. Clave123!',
+                        requisitos: true,
+                        autofillHints: const [AutofillHints.newPassword],
+                        validator: vClaveNueva,
+                      ),
+                      CampoClave(
+                        label: 'Confirmar contraseña',
+                        controller: confirma,
+                        hint: 'Repite tu contraseña',
+                        autofillHints: const [AutofillHints.newPassword],
+                        validator: (v) => v != clave.text
+                            ? 'Las contraseñas no coinciden'
+                            : null,
+                      ),
+                      const SizedBox(height: 8),
+                      BotonVino(
+                        texto: _registrando
+                            ? 'Registrando...'
+                            : 'Registrar cuenta',
+                        cargando: _registrando,
+                        onPressed: _registrando ? null : _registrar,
+                      ),
+                    ],
                   ),
-                  CampoClave(
-                    label: 'Confirmar contraseña',
-                    controller: confirma,
-                    hint: 'Repite tu contraseña',
-                    autofillHints: const [AutofillHints.newPassword],
-                    validator: (v) => v != clave.text ? 'Las contraseñas no coinciden' : null,
-                  ),
-                  const SizedBox(height: 8),
-                  BotonVino(
-                    texto: _registrando ? 'Registrando...' : 'Registrar cuenta',
-                    cargando: _registrando,
-                    onPressed: _registrando ? null : _registrar,
-                  ),
-                ],
-              ),
-            ),
                 ),
               ),
+            ),
     );
   }
 }
@@ -666,7 +713,8 @@ class _RecuperarPageState extends State<RecuperarPage> {
           if (!mounted) return;
           setState(() {
             _estadoEsError = true;
-            _estado = motivoFalloRecuperacion ??
+            _estado =
+                motivoFalloRecuperacion ??
                 'No se pudo preparar la app para recibir el enlace. Ciérrala, ábrela de nuevo y vuelve a intentarlo.';
           });
           return;
@@ -699,7 +747,8 @@ class _RecuperarPageState extends State<RecuperarPage> {
       final texto = e.message.toLowerCase();
       setState(() {
         _estadoEsError = true;
-        _estado = texto.contains('only request') ||
+        _estado =
+            texto.contains('only request') ||
                 texto.contains('rate') ||
                 texto.contains('security purposes') ||
                 texto.contains('after ')
@@ -760,8 +809,8 @@ class _RecuperarPageState extends State<RecuperarPage> {
                 texto: _espera > 0
                     ? 'Espera el correo (${_espera}s)'
                     : _enviado
-                        ? 'Reenviar correo'
-                        : 'Enviar correo',
+                    ? 'Reenviar correo'
+                    : 'Enviar correo',
                 cargando: _enviando,
                 onPressed: bloqueado ? null : _enviar,
               ),
@@ -771,13 +820,17 @@ class _RecuperarPageState extends State<RecuperarPage> {
                   margin: const EdgeInsets.only(top: 12),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: _estadoEsError ? CrediColors.rojoSuave : CrediColors.verdeSuave,
+                    color: _estadoEsError
+                        ? CrediColors.rojoSuave
+                        : CrediColors.verdeSuave,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
                     _estado!,
                     style: TextStyle(
-                      color: _estadoEsError ? CrediColors.rojo : CrediColors.verde,
+                      color: _estadoEsError
+                          ? CrediColors.rojo
+                          : CrediColors.verde,
                       fontSize: 13,
                       height: 1.4,
                     ),
@@ -795,7 +848,8 @@ class NuevaClaveRecuperadaPage extends StatefulWidget {
   const NuevaClaveRecuperadaPage({super.key});
 
   @override
-  State<NuevaClaveRecuperadaPage> createState() => _NuevaClaveRecuperadaPageState();
+  State<NuevaClaveRecuperadaPage> createState() =>
+      _NuevaClaveRecuperadaPageState();
 }
 
 class _NuevaClaveRecuperadaPageState extends State<NuevaClaveRecuperadaPage> {
@@ -868,7 +922,8 @@ class _NuevaClaveRecuperadaPageState extends State<NuevaClaveRecuperadaPage> {
                     label: 'Confirmar nueva contraseña',
                     controller: confirma,
                     hint: 'Repite tu contraseña',
-                    validator: (v) => v != clave.text ? 'Las contraseñas no coinciden' : null,
+                    validator: (v) =>
+                        v != clave.text ? 'Las contraseñas no coinciden' : null,
                   ),
                   const SizedBox(height: 8),
                   BotonVino(
@@ -959,10 +1014,10 @@ Future<void> _subirAnotacion(AnotacionPendiente anotacion) async {
     final cuotaId = (anotacion.datos['cuotaId'] ?? '').toString();
     final extra = (anotacion.datos['recargo'] as num?)?.toDouble() ?? 0;
     if (cuotaId.isEmpty || extra <= 0) return;
-    await db.rpc('sumar_recargo_cuota', params: {
-      'p_cuota_id': cuotaId,
-      'p_recargo': extra,
-    });
+    await db.rpc(
+      'sumar_recargo_cuota',
+      params: {'p_cuota_id': cuotaId, 'p_recargo': extra},
+    );
     return;
   }
   if (anotacion.tipo != 'cobro') return;
@@ -972,14 +1027,19 @@ Future<void> _subirAnotacion(AnotacionPendiente anotacion) async {
   if (cuotaId.isEmpty || monto <= 0 || fecha.isEmpty) return;
   final saldo = await _saldoRegistrado(cuotaId);
   if (saldo == null || saldo <= 0.001) return;
-  final enviar = double.parse((monto <= saldo ? monto : saldo).toStringAsFixed(2));
-  await db.rpc('registrar_pago_cuota', params: {
-    'p_cuota_id': cuotaId,
-    'p_monto': enviar,
-    'p_fecha_pago': fecha,
-    'p_metodo_pago': 'efectivo',
-    'p_tipo_movimiento': 'abono',
-  });
+  final enviar = double.parse(
+    (monto <= saldo ? monto : saldo).toStringAsFixed(2),
+  );
+  await db.rpc(
+    'registrar_pago_cuota',
+    params: {
+      'p_cuota_id': cuotaId,
+      'p_monto': enviar,
+      'p_fecha_pago': fecha,
+      'p_metodo_pago': 'efectivo',
+      'p_tipo_movimiento': 'abono',
+    },
+  );
 }
 
 bool _dentroDelAviso(Cuota cuota) {
@@ -990,7 +1050,9 @@ bool _dentroDelAviso(Cuota cuota) {
   final hoy = DateTime.now();
   final dia = DateTime(hoy.year, hoy.month, hoy.day);
   final vencimiento = DateTime(fecha.year, fecha.month, fecha.day);
-  final limite = dia.add(Duration(days: adminStore.parametros.diasAvisoVencimiento));
+  final limite = dia.add(
+    Duration(days: adminStore.parametros.diasAvisoVencimiento),
+  );
   return !vencimiento.isAfter(limite);
 }
 
@@ -1006,8 +1068,14 @@ Future<bool> confirmarOperacion(
       title: Text(titulo),
       content: Text(mensaje),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Volver')),
-        FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(boton)),
+        TextButton(
+          onPressed: () => Navigator.pop(c, false),
+          child: const Text('Volver'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(c, true),
+          child: Text(boton),
+        ),
       ],
     ),
   );
@@ -1057,29 +1125,61 @@ Future<void> _cargarDatosUsuarioIniciales() async {
   }
 
   try {
-    final filasClientes = await db.from('clientes')
-        .select('id, nombre_cliente, dni_cliente, telefono_cliente, direccion_cliente')
+    final filasClientes = await db
+        .from('clientes')
+        .select(
+          'id, nombre_cliente, dni_cliente, telefono_cliente, direccion_cliente',
+        )
         .eq('usuario_id', usuario.id);
-    final clientes = (filasClientes as List).map((f) => Cliente(
-      id: f['id'].toString(),
-      nombre: (f['nombre_cliente'] ?? '').toString(),
-      dni: (f['dni_cliente'] ?? '').toString(),
-      telefono: (f['telefono_cliente'] ?? '').toString(),
-      direccion: (f['direccion_cliente'] ?? '').toString(),
-    )).toList();
+    // La verificación va en una consulta aparte: si el SQL todavía no se
+    // ejecutó, la lista de clientes igual carga (y no se bloquea a nadie).
+    final verificaciones = <String, String>{};
+    try {
+      final filasVerificacion = await db
+          .from('clientes')
+          .select('id, verificacion_documento')
+          .eq('usuario_id', usuario.id);
+      for (final f in filasVerificacion as List) {
+        verificaciones[f['id'].toString()] =
+            (f['verificacion_documento'] ?? 'verificado').toString();
+      }
+    } catch (e) {
+      debugPrint('No se pudo leer la verificación de los clientes: $e');
+    }
+    final clientes = (filasClientes as List)
+        .map(
+          (f) => Cliente(
+            id: f['id'].toString(),
+            nombre: (f['nombre_cliente'] ?? '').toString(),
+            dni: (f['dni_cliente'] ?? '').toString(),
+            telefono: (f['telefono_cliente'] ?? '').toString(),
+            direccion: (f['direccion_cliente'] ?? '').toString(),
+            verificacion: verificaciones[f['id'].toString()] ?? 'verificado',
+          ),
+        )
+        .toList();
 
-    final filasPrestamos = await db.from('prestamos')
-        .select('id, cliente_id, fecha_emision, monto_prestado, tasa_interes, numero_cuotas, frecuencia_pago, estado_prestamo')
+    final filasPrestamos = await db
+        .from('prestamos')
+        .select(
+          'id, cliente_id, fecha_emision, monto_prestado, tasa_interes, numero_cuotas, frecuencia_pago, estado_prestamo',
+        )
         .eq('usuario_id', usuario.id)
         .order('creado_en', ascending: false);
 
-    final filasCuotas = await db.from('cuotas')
-        .select('id, prestamo_id, numero_cuota, fecha_vencimiento, monto_programado, estado_cuota')
+    final filasCuotas = await db
+        .from('cuotas')
+        .select(
+          'id, prestamo_id, numero_cuota, fecha_vencimiento, monto_programado, estado_cuota',
+        )
         .eq('usuario_id', usuario.id)
         .order('numero_cuota');
 
-    final filasPagos = await db.from('pagos')
-        .select('cuota_id, fecha_pago, monto_abonado, tipo_movimiento, observacion')
+    final filasPagos = await db
+        .from('pagos')
+        .select(
+          'cuota_id, fecha_pago, monto_abonado, tipo_movimiento, observacion',
+        )
         .eq('usuario_id', usuario.id)
         .order('fecha_pago', ascending: false);
 
@@ -1089,7 +1189,8 @@ Future<void> _cargarDatosUsuarioIniciales() async {
       if (instante != null) {
         final local = instante.toLocal();
         final base = fechaTexto(local);
-        if (!texto.contains('T') || (local.hour == 0 && local.minute == 0)) return base;
+        if (!texto.contains('T') || (local.hour == 0 && local.minute == 0))
+          return base;
         return fechaHoraTexto(local);
       }
       final partes = texto.split('-');
@@ -1106,7 +1207,13 @@ Future<void> _cargarDatosUsuarioIniciales() async {
       if (!texto.contains('T')) {
         return DateTime(local.year, local.month, local.day);
       }
-      return DateTime(local.year, local.month, local.day, local.hour, local.minute);
+      return DateTime(
+        local.year,
+        local.month,
+        local.day,
+        local.hour,
+        local.minute,
+      );
     }
 
     final pagosPorCuota = <String, double>{};
@@ -1128,22 +1235,28 @@ Future<void> _cargarDatosUsuarioIniciales() async {
       final pagado = pagosPorCuota[cuotaId] ?? 0;
       final vencimiento = fechaSql(fila['fecha_vencimiento']);
       fechaVencimientoPorCuota[cuotaId] = vencimiento;
-      final textoEstado = (fila['estado_cuota'] ?? 'pendiente').toString().toLowerCase();
+      final textoEstado = (fila['estado_cuota'] ?? 'pendiente')
+          .toString()
+          .toLowerCase();
       final estado = pagado >= importe - 0.001
           ? EstadoCuota.pagada
           : ((textoEstado == 'atrasada' || textoEstado == 'vencida') ||
-                  (vencimiento != null && vencimiento.isBefore(DateTime.now())))
-              ? EstadoCuota.vencida
-              : EstadoCuota.pendiente;
+                (vencimiento != null && vencimiento.isBefore(DateTime.now())))
+          ? EstadoCuota.vencida
+          : EstadoCuota.pendiente;
 
-      cuotasPorPrestamo.putIfAbsent(pid, () => []).add(Cuota(
-        id: cuotaId,
-        numero: (fila['numero_cuota'] as num?)?.toInt() ?? 1,
-        fecha: fecha(fila['fecha_vencimiento']),
-        monto: importe,
-        montoPagado: pagado.clamp(0.0, importe).toDouble(),
-        estado: estado,
-      ));
+      cuotasPorPrestamo
+          .putIfAbsent(pid, () => [])
+          .add(
+            Cuota(
+              id: cuotaId,
+              numero: (fila['numero_cuota'] as num?)?.toInt() ?? 1,
+              fecha: fecha(fila['fecha_vencimiento']),
+              monto: importe,
+              montoPagado: pagado.clamp(0.0, importe).toDouble(),
+              estado: estado,
+            ),
+          );
     }
 
     // Número correlativo por prestamista (#1, #2...). Va aparte para que la
@@ -1165,25 +1278,36 @@ Future<void> _cargarDatosUsuarioIniciales() async {
 
     for (final fila in (filasPrestamos as List)) {
       final id = fila['id'].toString();
-      final estadoOriginal = (fila['estado_prestamo'] ?? 'activo').toString().toLowerCase();
-      final frecuenciaRaw = (fila['frecuencia_pago'] ?? '').toString().toLowerCase();
+      final estadoOriginal = (fila['estado_prestamo'] ?? 'activo')
+          .toString()
+          .toLowerCase();
+      final frecuenciaRaw = (fila['frecuencia_pago'] ?? '')
+          .toString()
+          .toLowerCase();
       final lista = cuotasPorPrestamo[id] ?? <Cuota>[];
       lista.sort((a, b) => a.numero.compareTo(b.numero));
 
       final monto = (fila['monto_prestado'] as num?)?.toDouble() ?? 0;
       final tasa = (fila['tasa_interes'] as num?)?.toDouble() ?? 0;
       final n = (fila['numero_cuotas'] as num?)?.toInt() ?? lista.length;
-      final cuotasFinales = lista.isNotEmpty ? lista : List.generate(n, (i) => Cuota(
-        numero: i + 1,
-        fecha: '—',
-        monto: n > 0 ? monto * (1 + tasa / 100) / n : 0,
-        estado: EstadoCuota.pendiente,
-      ));
+      final cuotasFinales = lista.isNotEmpty
+          ? lista
+          : List.generate(
+              n,
+              (i) => Cuota(
+                numero: i + 1,
+                fecha: '—',
+                monto: n > 0 ? monto * (1 + tasa / 100) / n : 0,
+                estado: EstadoCuota.pendiente,
+              ),
+            );
 
-      final todasPagadas = cuotasFinales.isNotEmpty &&
+      final todasPagadas =
+          cuotasFinales.isNotEmpty &&
           cuotasFinales.every((c) => c.saldoPendiente <= 0.001);
-      final algunaVencida = cuotasFinales.any((c) =>
-          c.estado == EstadoCuota.vencida && c.saldoPendiente > 0.001);
+      final algunaVencida = cuotasFinales.any(
+        (c) => c.estado == EstadoCuota.vencida && c.saldoPendiente > 0.001,
+      );
 
       String estadoNuevo;
       if (estadoOriginal == 'cancelado') {
@@ -1197,42 +1321,48 @@ Future<void> _cargarDatosUsuarioIniciales() async {
       }
       estadoActualizado[id] = estadoNuevo;
 
-      prestamos.add(Prestamo(
-        id: id,
-        codigo: numeroDePrestamo[id] ??
-            (id.length >= 4 ? id.substring(id.length - 4).toUpperCase() : id),
-        clienteId: (fila['cliente_id'] ?? '').toString(),
-        monto: monto,
-        tasa: tasa,
-        frecuencia: frecuenciaRaw == 'diaria'
-            ? 'Diaria'
-            : frecuenciaRaw == 'semanal'
-                ? 'Semanal'
-                : frecuenciaRaw == 'quincenal' ? 'Quincenal' : 'Mensual',
-        fecha: fecha(fila['fecha_emision']),
-        estado: estadoNuevo == 'finalizado'
-            ? EstadoPrestamo.finalizado
-            : estadoNuevo == 'cancelado'
-                ? EstadoPrestamo.cancelado
-                : estadoNuevo == 'atrasado'
-                    ? EstadoPrestamo.atrasado
-                    : EstadoPrestamo.activo,
-        cuotas: cuotasFinales,
-      ));
+      prestamos.add(
+        Prestamo(
+          id: id,
+          codigo:
+              numeroDePrestamo[id] ??
+              (id.length >= 4 ? id.substring(id.length - 4).toUpperCase() : id),
+          clienteId: (fila['cliente_id'] ?? '').toString(),
+          monto: monto,
+          tasa: tasa,
+          frecuencia: frecuenciaRaw == 'diaria'
+              ? 'Diaria'
+              : frecuenciaRaw == 'semanal'
+              ? 'Semanal'
+              : frecuenciaRaw == 'quincenal'
+              ? 'Quincenal'
+              : 'Mensual',
+          fecha: fecha(fila['fecha_emision']),
+          estado: estadoNuevo == 'finalizado'
+              ? EstadoPrestamo.finalizado
+              : estadoNuevo == 'cancelado'
+              ? EstadoPrestamo.cancelado
+              : estadoNuevo == 'atrasado'
+              ? EstadoPrestamo.atrasado
+              : EstadoPrestamo.activo,
+          cuotas: cuotasFinales,
+        ),
+      );
     }
 
     // Observaciones guardadas en Supabase (aparte, para que un fallo aquí
     // no impida cargar el resto de la cartera).
     try {
-      final filasObservaciones = await db.from('observaciones_prestamo')
+      final filasObservaciones = await db
+          .from('observaciones_prestamo')
           .select('prestamo_id, texto')
           .eq('usuario_id', usuario.id)
           .order('creado_en', ascending: false);
       final porId = {for (final p in prestamos) p.id: p};
       for (final fila in (filasObservaciones as List)) {
-        porId[(fila['prestamo_id'] ?? '').toString()]
-            ?.observaciones
-            .add((fila['texto'] ?? '').toString());
+        porId[(fila['prestamo_id'] ?? '').toString()]?.observaciones.add(
+          (fila['texto'] ?? '').toString(),
+        );
       }
     } catch (e) {
       debugPrint('No se pudieron cargar las observaciones: $e');
@@ -1242,9 +1372,13 @@ Future<void> _cargarDatosUsuarioIniciales() async {
 
     // Persistir el estado calculado para que todas las pantallas y sesiones coincidan.
     for (final entry in estadoActualizado.entries) {
-      final original = (filasPrestamos as List).firstWhere((f) => f['id'].toString() == entry.key);
-      if ((original['estado_prestamo'] ?? '').toString().toLowerCase() != entry.value) {
-        await db.from('prestamos')
+      final original = (filasPrestamos as List).firstWhere(
+        (f) => f['id'].toString() == entry.key,
+      );
+      if ((original['estado_prestamo'] ?? '').toString().toLowerCase() !=
+          entry.value) {
+        await db
+            .from('prestamos')
             .update({'estado_prestamo': entry.value})
             .eq('id', entry.key)
             .eq('usuario_id', usuario.id);
@@ -1254,7 +1388,9 @@ Future<void> _cargarDatosUsuarioIniciales() async {
     final nombrePorPrestamo = <String, String>{};
     for (final p in prestamos) {
       final coincidencias = clientes.where((c) => c.id == p.clienteId);
-      nombrePorPrestamo[p.id] = coincidencias.isEmpty ? 'Cliente' : coincidencias.first.nombre;
+      nombrePorPrestamo[p.id] = coincidencias.isEmpty
+          ? 'Cliente'
+          : coincidencias.first.nombre;
     }
 
     final pagos = <Pago>[];
@@ -1267,60 +1403,86 @@ Future<void> _cargarDatosUsuarioIniciales() async {
       final fechaPago = (fila['fecha_pago'] ?? '').toString();
       final numero = prestamo.cuotas.where((c) => c.id == cuotaId);
       final importe = (fila['monto_abonado'] as num?)?.toDouble() ?? 0;
-      final textoFecha = fechaPago.length >= 10 ? fecha(fechaPago.substring(0, 10)) : fechaPago;
-      pagos.add(Pago(
-        clienteNombre: nombrePorPrestamo[prestamo.id] ?? 'Cliente',
-        detalle: (fila['observacion'] ?? 'Pago de cuota').toString(),
-        fecha: textoFecha,
-        monto: importe,
-        prestamoId: prestamo.id,
-        cuotaNumero: numero.isEmpty ? null : numero.first.numero,
-      ));
+      final textoFecha = fechaPago.length >= 10
+          ? fecha(fechaPago.substring(0, 10))
+          : fechaPago;
+      pagos.add(
+        Pago(
+          clienteNombre: nombrePorPrestamo[prestamo.id] ?? 'Cliente',
+          detalle: (fila['observacion'] ?? 'Pago de cuota').toString(),
+          fecha: textoFecha,
+          monto: importe,
+          prestamoId: prestamo.id,
+          cuotaNumero: numero.isEmpty ? null : numero.first.numero,
+        ),
+      );
     }
 
     // Los avisos se derivan de los datos reales; no dependen de una lista demo.
     final avisos = <Aviso>[];
     final hoy = DateTime.now();
     for (final p in prestamos) {
-      if (p.estado == EstadoPrestamo.cancelado || p.estado == EstadoPrestamo.finalizado) continue;
+      if (p.estado == EstadoPrestamo.cancelado ||
+          p.estado == EstadoPrestamo.finalizado)
+        continue;
       final cliente = nombrePorPrestamo[p.id] ?? 'Cliente';
       for (final cuota in p.cuotas) {
         if (cuota.saldoPendiente <= 0.001 || cuota.id == null) continue;
         final v = fechaVencimientoPorCuota[cuota.id!];
         if (v == null) continue;
-        final dias = DateTime(v.year, v.month, v.day).difference(DateTime(hoy.year, hoy.month, hoy.day)).inDays;
+        final dias = DateTime(
+          v.year,
+          v.month,
+          v.day,
+        ).difference(DateTime(hoy.year, hoy.month, hoy.day)).inDays;
         if (dias < 0) {
-          avisos.add(Aviso(
-            tipo: TipoAviso.vencida,
-            texto: 'Cuota vencida #${cuota.numero} de $cliente · préstamo #${p.codigo}',
-            fecha: fecha(hoy.toIso8601String().substring(0, 10)),
-          ));
+          avisos.add(
+            Aviso(
+              tipo: TipoAviso.vencida,
+              texto:
+                  'Cuota vencida #${cuota.numero} de $cliente · préstamo #${p.codigo}',
+              fecha: fecha(hoy.toIso8601String().substring(0, 10)),
+            ),
+          );
         } else if (dias <= 3) {
-          avisos.add(Aviso(
-            tipo: TipoAviso.porVencer,
-            texto: 'Cuota #${cuota.numero} de $cliente vence el ${cuota.fecha}',
-            fecha: fecha(hoy.toIso8601String().substring(0, 10)),
-          ));
+          avisos.add(
+            Aviso(
+              tipo: TipoAviso.porVencer,
+              texto:
+                  'Cuota #${cuota.numero} de $cliente vence el ${cuota.fecha}',
+              fecha: fecha(hoy.toIso8601String().substring(0, 10)),
+            ),
+          );
         }
       }
     }
     for (final pago in pagos) {
-      avisos.add(Aviso(
-        tipo: TipoAviso.pago,
-        texto: 'Pago registrado: ${pago.clienteNombre} · ${soles(pago.monto)}',
-        fecha: pago.fecha,
-      ));
+      avisos.add(
+        Aviso(
+          tipo: TipoAviso.pago,
+          texto:
+              'Pago registrado: ${pago.clienteNombre} · ${soles(pago.monto)}',
+          fecha: pago.fecha,
+        ),
+      );
     }
 
     // Recuperar recordatorios persistidos en la tabla existente.
-    final filasRecordatorios = await db.from('recordatorios')
-        .select('id, prestamo_id, titulo, descripcion, fecha_recordatorio, estado')
+    final filasRecordatorios = await db
+        .from('recordatorios')
+        .select(
+          'id, prestamo_id, titulo, descripcion, fecha_recordatorio, estado',
+        )
         .eq('usuario_id', usuario.id)
         .order('fecha_recordatorio', ascending: true);
     final recordatorios = (filasRecordatorios as List).map((r) {
-      final dt = DateTime.tryParse((r['fecha_recordatorio'] ?? '').toString()) ?? DateTime.now();
-      final fechaTexto = '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
-      final horaTexto = '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+      final dt =
+          DateTime.tryParse((r['fecha_recordatorio'] ?? '').toString()) ??
+          DateTime.now();
+      final fechaTexto =
+          '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
+      final horaTexto =
+          '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
       return Recordatorio(
         id: r['id']?.toString(),
         prestamoId: r['prestamo_id']?.toString(),
@@ -1332,11 +1494,21 @@ Future<void> _cargarDatosUsuarioIniciales() async {
       );
     }).toList();
 
-    store.clientes..clear()..addAll(clientes);
-    store.prestamos..clear()..addAll(prestamos);
-    store.pagos..clear()..addAll(pagos);
-    store.avisos..clear()..addAll(avisos);
-    store.recordatorios..clear()..addAll(recordatorios);
+    store.clientes
+      ..clear()
+      ..addAll(clientes);
+    store.prestamos
+      ..clear()
+      ..addAll(prestamos);
+    store.pagos
+      ..clear()
+      ..addAll(pagos);
+    store.avisos
+      ..clear()
+      ..addAll(avisos);
+    store.recordatorios
+      ..clear()
+      ..addAll(recordatorios);
     store.copiaLocal = false;
     store.anotacionesPorSubir = await contarPendientes(usuario.id);
     await guardarCopia(usuario.id);
@@ -1366,7 +1538,6 @@ Future<void> _refrescarAvisosTelefono() async {
     diasAviso: adminStore.parametros.diasAvisoVencimiento,
   );
 }
-
 
 class ShellPage extends StatefulWidget {
   const ShellPage({super.key, this.inicial = 0, this.token});
@@ -1464,14 +1635,18 @@ class _ShellPageState extends State<ShellPage> with WidgetsBindingObserver {
 
 Widget perfilPantalla() => Scaffold(appBar: AppBar(), body: const PerfilPage());
 
-Widget abrirAvisosPantalla() => Scaffold(appBar: AppBar(), body: const AvisosPage());
+Widget abrirAvisosPantalla() =>
+    Scaffold(appBar: AppBar(), body: const AvisosPage());
 
 void abrirPerfil(BuildContext context) {
   Navigator.push(context, MaterialPageRoute(builder: (_) => perfilPantalla()));
 }
 
 void abrirAvisos(BuildContext context) {
-  Navigator.push(context, MaterialPageRoute(builder: (_) => abrirAvisosPantalla()));
+  Navigator.push(
+    context,
+    MaterialPageRoute(builder: (_) => abrirAvisosPantalla()),
+  );
 }
 
 class HomePage extends StatelessWidget {
@@ -1494,17 +1669,23 @@ class HomePage extends StatelessWidget {
     final inicialesUsuario = partesNombre.isEmpty
         ? '?'
         : partesNombre.length == 1
-            ? partesNombre.first[0].toUpperCase()
-            : (partesNombre[0][0] + partesNombre[1][0]).toUpperCase();
+        ? partesNombre.first[0].toUpperCase()
+        : (partesNombre[0][0] + partesNombre[1][0]).toUpperCase();
 
-    final idsDeHoy = store.paraAnotarHoy.map((e) => e.value.id ?? '${e.key.id}-${e.value.numero}').toSet();
+    final idsDeHoy = store.paraAnotarHoy
+        .map((e) => e.value.id ?? '${e.key.id}-${e.value.numero}')
+        .toSet();
     final proximas = adminStore.parametros.recordatoriosAutomaticos
         ? store.proximasCuotas
-            .where((e) =>
-                _dentroDelAviso(e.value) &&
-                !idsDeHoy.contains(e.value.id ?? '${e.key.id}-${e.value.numero}'))
-            .take(3)
-            .toList()
+              .where(
+                (e) =>
+                    _dentroDelAviso(e.value) &&
+                    !idsDeHoy.contains(
+                      e.value.id ?? '${e.key.id}-${e.value.numero}',
+                    ),
+              )
+              .take(3)
+              .toList()
         : const <MapEntry<Prestamo, Cuota>>[];
 
     return SafeArea(
@@ -1519,7 +1700,10 @@ class HomePage extends StatelessWidget {
                   children: [
                     Text(
                       'Hola, $primero',
-                      style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
+                      style: const TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                     Text(
                       'Esto es lo que toca cobrar',
@@ -1559,10 +1743,16 @@ class HomePage extends StatelessWidget {
               Expanded(
                 child: _resumen(
                   '${store.cuotasVencidas}',
-                  store.cuotasVencidas == 1 ? 'Cuota vencida' : 'Cuotas vencidas',
+                  store.cuotasVencidas == 1
+                      ? 'Cuota vencida'
+                      : 'Cuotas vencidas',
                   store.cuotasVencidas == 0 ? CrediColors.verde : rojoAlerta,
-                  icono: store.cuotasVencidas == 0 ? Icons.check_circle_outline : Icons.warning_amber_rounded,
-                  franja: store.cuotasVencidas == 0 ? CrediColors.verde : rojoAlerta,
+                  icono: store.cuotasVencidas == 0
+                      ? Icons.check_circle_outline
+                      : Icons.warning_amber_rounded,
+                  franja: store.cuotasVencidas == 0
+                      ? CrediColors.verde
+                      : rojoAlerta,
                 ),
               ),
             ],
@@ -1603,7 +1793,7 @@ class HomePage extends StatelessWidget {
                       child: Text(
                         store.copiaLocal
                             ? 'Sin señal: ves la lista guardada en este teléfono. Lo que anotes se sube al volver.'
-                                '${store.anotacionesPorSubir > 0 ? ' Hay ${store.anotacionesPorSubir} por subir.' : ''}'
+                                  '${store.anotacionesPorSubir > 0 ? ' Hay ${store.anotacionesPorSubir} por subir.' : ''}'
                             : 'Hay ${store.anotacionesPorSubir} anotaciones por subir.',
                         style: const TextStyle(height: 1.35),
                       ),
@@ -1624,11 +1814,15 @@ class HomePage extends StatelessWidget {
               detalle: store.clientes.isEmpty
                   ? 'Primero registra a un cliente con su documento. Luego le armas el préstamo y aquí verás qué cobrar cada día.'
                   : 'Ya tienes clientes. Crea un préstamo y aquí verás qué cobrar cada día.',
-              textoBoton: store.clientes.isEmpty ? 'Registrar cliente' : 'Nuevo préstamo',
+              textoBoton: store.clientes.isEmpty
+                  ? 'Registrar cliente'
+                  : 'Nuevo préstamo',
               onBoton: () => Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => store.clientes.isEmpty ? const ClienteFormPage() : const NuevoPrestamoPage(),
+                  builder: (_) => store.clientes.isEmpty
+                      ? const ClienteFormPage()
+                      : const NuevoPrestamoPage(),
                 ),
               ),
             )
@@ -1654,38 +1848,48 @@ class HomePage extends StatelessWidget {
             style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
           ),
           const SizedBox(height: 10),
-          GridView.count(
-            crossAxisCount: 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: 1.45,
+          CuadriculaAdaptable(
+            proporcion: 1.45,
+            altoMinimo: 142,
             children: [
               _acceso(
                 Icons.payments_outlined,
                 'Registrar pago',
                 'Anota lo que te pagaron',
-                () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ElegirPrestamoPagoPage())),
+                () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const ElegirPrestamoPagoPage(),
+                  ),
+                ),
                 destacado: true,
               ),
               _acceso(
                 Icons.add_card_outlined,
                 'Nuevo préstamo',
                 'Monto, interés y cuotas',
-                () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NuevoPrestamoPage())),
+                () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const NuevoPrestamoPage()),
+                ),
               ),
               _acceso(
                 Icons.person_add_alt,
                 'Nuevo cliente',
                 'Con su documento',
-                () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ClienteFormPage())),
+                () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const ClienteFormPage()),
+                ),
               ),
               _acceso(
                 Icons.alarm,
                 'Recordatorio',
                 'Un aviso en tu teléfono',
-                () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RecordatoriosPage())),
+                () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const RecordatoriosPage()),
+                ),
               ),
             ],
           ),
@@ -1713,8 +1917,8 @@ class HomePage extends StatelessWidget {
                 !adminStore.parametros.recordatoriosAutomaticos
                     ? 'El administrador desactivó los avisos de cuotas próximas.'
                     : store.prestamos.isEmpty
-                        ? 'Cuando tengas préstamos, aquí verás las cuotas que se acercan.'
-                        : 'No hay cuotas por avisar en los próximos ${adminStore.parametros.diasAvisoVencimiento} días.',
+                    ? 'Cuando tengas préstamos, aquí verás las cuotas que se acercan.'
+                    : 'No hay cuotas por avisar en los próximos ${adminStore.parametros.diasAvisoVencimiento} días.',
                 style: TextStyle(color: CrediColors.muted, height: 1.35),
               ),
             ),
@@ -1725,7 +1929,11 @@ class HomePage extends StatelessWidget {
   }
 
   /// Una cuota con franja roja si está vencida, y botones para avisar al cliente.
-  Widget _filaCuota(BuildContext context, MapEntry<Prestamo, Cuota> e, {required bool hoy}) {
+  Widget _filaCuota(
+    BuildContext context,
+    MapEntry<Prestamo, Cuota> e, {
+    required bool hoy,
+  }) {
     final cliente = store.clienteDe(e.key.clienteId);
     final vencida = e.value.estado == EstadoCuota.vencida;
     final monto = hoy ? e.value.saldoPendiente : e.value.monto;
@@ -1757,7 +1965,10 @@ class HomePage extends StatelessWidget {
                       ),
                       Text(
                         '#${e.key.codigo} · cuota ${e.value.numero} · ${e.value.fecha}',
-                        style: TextStyle(color: CrediColors.muted, fontSize: 12),
+                        style: TextStyle(
+                          color: CrediColors.muted,
+                          fontSize: 12,
+                        ),
                       ),
                     ],
                   ),
@@ -1765,8 +1976,13 @@ class HomePage extends StatelessWidget {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text(soles(monto), style: const TextStyle(fontWeight: FontWeight.w800)),
-                    ChipEstado(texto: vencida ? 'VENCIDA' : (hoy ? 'HOY' : 'PENDIENTE')),
+                    Text(
+                      soles(monto),
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    ChipEstado(
+                      texto: vencida ? 'VENCIDA' : (hoy ? 'HOY' : 'PENDIENTE'),
+                    ),
                   ],
                 ),
               ],
@@ -1779,7 +1995,13 @@ class HomePage extends StatelessWidget {
     );
   }
 
-  Widget _resumen(String valor, String etiqueta, Color color, {IconData? icono, Color? franja}) {
+  Widget _resumen(
+    String valor,
+    String etiqueta,
+    Color color, {
+    IconData? icono,
+    Color? franja,
+  }) {
     return Tarjeta(
       franja: franja,
       child: Column(
@@ -1794,17 +2016,30 @@ class HomePage extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: Text(
               valor,
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: color),
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
             ),
           ),
           const SizedBox(height: 4),
-          Text(etiqueta, style: TextStyle(color: CrediColors.muted, fontSize: 13)),
+          Text(
+            etiqueta,
+            style: TextStyle(color: CrediColors.muted, fontSize: 13),
+          ),
         ],
       ),
     );
   }
 
-  Widget _acceso(IconData icon, String texto, String detalle, VoidCallback onTap, {bool destacado = false}) {
+  Widget _acceso(
+    IconData icon,
+    String texto,
+    String detalle,
+    VoidCallback onTap, {
+    bool destacado = false,
+  }) {
     return Tarjeta(
       onTap: onTap,
       color: destacado ? CrediColors.rosaSuave : null,
@@ -1814,9 +2049,15 @@ class HomePage extends StatelessWidget {
         children: [
           Icon(icon, color: CrediColors.vino, size: 26),
           const SizedBox(height: 8),
-          Text(texto, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+          Text(
+            texto,
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+          ),
           const SizedBox(height: 2),
-          Text(detalle, style: TextStyle(color: CrediColors.muted, fontSize: 12)),
+          Text(
+            detalle,
+            style: TextStyle(color: CrediColors.muted, fontSize: 12),
+          ),
         ],
       ),
     );
@@ -1947,84 +2188,6 @@ class _PerfilPageState extends State<PerfilPage> {
     }
   }
 
-  Future<void> _eliminarCuenta() async {
-    if (_cerrando) return;
-    final clave = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Eliminar cuenta'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Se borran tus clientes, préstamos, pagos y las fotos del DNI y de Yape. El ingreso deja de existir. Escribe tu contraseña para confirmar.',
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: clave,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Contraseña'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Eliminar'),
-          ),
-        ],
-      ),
-    );
-    final password = clave.text;
-    clave.dispose();
-    if (ok != true || !mounted) return;
-    if (password.trim().isEmpty) {
-      aviso(context, 'Escribe tu contraseña para eliminar la cuenta.');
-      return;
-    }
-    final correoActual = Supabase.instance.client.auth.currentUser?.email ?? '';
-    final usuarioId = Supabase.instance.client.auth.currentUser?.id ?? '';
-    if (correoActual.isEmpty || usuarioId.isEmpty) {
-      aviso(context, 'No hay una sesión activa.');
-      return;
-    }
-
-    setState(() => _cerrando = true);
-    try {
-      await Supabase.instance.client.auth.signInWithPassword(
-        email: correoActual,
-        password: password,
-      );
-      await Supabase.instance.client.rpc('eliminar_mi_cuenta');
-      await cancelarAvisosTelefono();
-      await borrarCopiaLocal(usuarioId);
-      await supabaseAuthService.cerrarSesion();
-      if (!mounted) return;
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (_) => const LoginPage()),
-        (_) => false,
-      );
-    } on AuthException {
-      if (!mounted) return;
-      aviso(context, 'La contraseña no coincide. La cuenta sigue activa.');
-    } on PostgrestException catch (e) {
-      if (!mounted) return;
-      aviso(context, e.message.trim().isEmpty ? 'No se pudo eliminar la cuenta.' : e.message);
-    } catch (_) {
-      if (!mounted) return;
-      aviso(context, 'No se pudo eliminar la cuenta. Revisa tu conexión.');
-    } finally {
-      if (mounted) setState(() => _cerrando = false);
-    }
-  }
-
   bool _guardandoPerfil = false;
 
   /// Guarda en la cuenta (nube), no solo en el teléfono, para que no se pierda al volver a entrar.
@@ -2036,14 +2199,16 @@ class _PerfilPageState extends State<PerfilPage> {
     try {
       final db = Supabase.instance.client;
       await db.auth.updateUser(
-        UserAttributes(data: {'nombre': nuevoNombre, 'telefono': nuevoTelefono}),
+        UserAttributes(
+          data: {'nombre': nuevoNombre, 'telefono': nuevoTelefono},
+        ),
       );
       try {
         // Que el administrador también vea el nombre y el teléfono nuevos.
-        await db.rpc('registrar_ficha_prestamista', params: {
-          'p_nombre': nuevoNombre,
-          'p_telefono': nuevoTelefono,
-        });
+        await db.rpc(
+          'registrar_ficha_prestamista',
+          params: {'p_nombre': nuevoNombre, 'p_telefono': nuevoTelefono},
+        );
       } catch (_) {
         // La cuenta ya quedó guardada; la ficha se actualiza al volver a entrar.
       }
@@ -2052,7 +2217,10 @@ class _PerfilPageState extends State<PerfilPage> {
       aviso(context, 'Perfil guardado');
     } catch (_) {
       if (!mounted) return;
-      aviso(context, 'No se pudo guardar. Revisa tu internet e inténtalo de nuevo.');
+      aviso(
+        context,
+        'No se pudo guardar. Revisa tu internet e inténtalo de nuevo.',
+      );
     } finally {
       if (mounted) setState(() => _guardandoPerfil = false);
     }
@@ -2062,7 +2230,10 @@ class _PerfilPageState extends State<PerfilPage> {
   Widget build(BuildContext context) {
     final nombrePerfil = store.nombre.trim().isNotEmpty
         ? store.nombre.trim()
-        : (Supabase.instance.client.auth.currentUser?.userMetadata?['nombre']?.toString().trim() ?? '');
+        : (Supabase.instance.client.auth.currentUser?.userMetadata?['nombre']
+                  ?.toString()
+                  .trim() ??
+              '');
     final ini = nombrePerfil
         .split(RegExp(r'\s+'))
         .where((parte) => parte.isNotEmpty)
@@ -2137,7 +2308,10 @@ class _PerfilPageState extends State<PerfilPage> {
                   hint: '987654321',
                   ayuda: '9 dígitos, empieza con 9. Es obligatorio.',
                   keyboard: TextInputType.phone,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(9)],
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(9),
+                  ],
                   validator: (v) => errorCelular(v),
                   onChanged: (_) => setState(() {}),
                 ),
@@ -2154,8 +2328,13 @@ class _PerfilPageState extends State<PerfilPage> {
             listenable: temaOscuro,
             builder: (context, _) => SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Modo oscuro', style: TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: const Text('Colores suaves para usar la app de noche sin cansar la vista.'),
+              title: const Text(
+                'Modo oscuro',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: const Text(
+                'Colores suaves para usar la app de noche sin cansar la vista.',
+              ),
               value: temaOscuro.value,
               activeThumbColor: CrediColors.vino,
               onChanged: (valor) async {
@@ -2214,16 +2393,6 @@ class _PerfilPageState extends State<PerfilPage> {
               ),
             ),
           ),
-          TextButton(
-            onPressed: _cerrando ? null : _eliminarCuenta,
-            child: Text(
-              'Eliminar cuenta',
-              style: TextStyle(
-                color: CrediColors.vino,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
         ],
       ),
     );
@@ -2252,28 +2421,41 @@ class _ClientesPageState extends State<ClientesPage> {
   Future<void> _cargarClientes() async {
     final usuario = Supabase.instance.client.auth.currentUser;
     if (usuario == null) {
-      if (mounted) setState(() { _cargando = false; _error = 'Inicia sesión para ver tus clientes.'; });
+      if (mounted)
+        setState(() {
+          _cargando = false;
+          _error = 'Inicia sesión para ver tus clientes.';
+        });
       return;
     }
     try {
       final filas = await Supabase.instance.client
           .from('clientes')
-          .select('id, nombre_cliente, dni_cliente, telefono_cliente, direccion_cliente')
+          .select(
+            'id, nombre_cliente, dni_cliente, telefono_cliente, direccion_cliente',
+          )
           .eq('usuario_id', usuario.id)
           .order('nombre_cliente');
-      final cargados = (filas as List).map((fila) => Cliente(
-        id: fila['id'].toString(),
-        nombre: (fila['nombre_cliente'] ?? '').toString(),
-        dni: (fila['dni_cliente'] ?? '').toString(),
-        telefono: (fila['telefono_cliente'] ?? '').toString(),
-        direccion: (fila['direccion_cliente'] ?? '').toString(),
-      )).toList();
+      final cargados = (filas as List)
+          .map(
+            (fila) => Cliente(
+              id: fila['id'].toString(),
+              nombre: (fila['nombre_cliente'] ?? '').toString(),
+              dni: (fila['dni_cliente'] ?? '').toString(),
+              telefono: (fila['telefono_cliente'] ?? '').toString(),
+              direccion: (fila['direccion_cliente'] ?? '').toString(),
+            ),
+          )
+          .toList();
       if (!mounted) return;
       store.clientes
         ..clear()
         ..addAll(cargados);
       store.notificarCambios();
-      setState(() { _cargando = false; _error = null; });
+      setState(() {
+        _cargando = false;
+        _error = null;
+      });
     } catch (e, stackTrace) {
       // Diagnóstico temporal: muestra en la terminal el error real de Supabase.
       debugPrint('ERROR REAL AL CARGAR CLIENTES DESDE SUPABASE: $e');
@@ -2281,7 +2463,9 @@ class _ClientesPageState extends State<ClientesPage> {
       if (!mounted) return;
       setState(() {
         _cargando = false;
-        _error = _mensajeSinConexion(e) ?? 'No se pudieron cargar tus clientes. Inténtalo de nuevo.';
+        _error =
+            _mensajeSinConexion(e) ??
+            'No se pudieron cargar tus clientes. Inténtalo de nuevo.';
       });
     }
   }
@@ -2292,7 +2476,8 @@ class _ClientesPageState extends State<ClientesPage> {
       final t = q.toLowerCase();
       final okTexto = c.nombre.toLowerCase().contains(t) || c.dni.contains(t);
       final estado = store.estadoCliente(c);
-      final okFiltro = filtro == 'Todos' ||
+      final okFiltro =
+          filtro == 'Todos' ||
           (filtro == 'Atrasados' && estado == 'ATRASADO') ||
           (filtro == 'Al día' && estado == 'ACTIVO') ||
           (filtro == 'Sin préstamo' && estado == 'SIN PRÉST.');
@@ -2302,7 +2487,10 @@ class _ClientesPageState extends State<ClientesPage> {
       floatingActionButton: FloatingActionButton(
         backgroundColor: CrediColors.vinoBoton,
         onPressed: () async {
-          await Navigator.push(context, MaterialPageRoute(builder: (_) => const ClienteFormPage()));
+          await Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const ClienteFormPage()),
+          );
           if (mounted) _cargarClientes();
         },
         child: const Icon(Icons.add, color: Colors.white),
@@ -2311,62 +2499,135 @@ class _ClientesPageState extends State<ClientesPage> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 80),
           children: [
-            const Center(child: Text('Clientes', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
+            const Center(
+              child: Text(
+                'Clientes',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+              ),
+            ),
             const SizedBox(height: 12),
-            TextField(onChanged: (v) => setState(() => q = v), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar por nombre o DNI')),
+            TextField(
+              onChanged: (v) => setState(() => q = v),
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                hintText: 'Buscar por nombre o DNI',
+              ),
+            ),
             const SizedBox(height: 10),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: ['Todos', 'Atrasados', 'Al día', 'Sin préstamo']
-                    .map((f) => FiltroChip(texto: f, activo: filtro == f, onTap: () => setState(() => filtro = f)))
+                    .map(
+                      (f) => FiltroChip(
+                        texto: f,
+                        activo: filtro == f,
+                        onTap: () => setState(() => filtro = f),
+                      ),
+                    )
                     .toList(),
               ),
             ),
             const SizedBox(height: 10),
-            if (_cargando) const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator())),
-            if (_error != null) Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text(_error!, style: TextStyle(color: CrediColors.rojo))),
+            if (_cargando)
+              const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: CircularProgressIndicator(),
+                ),
+              ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(_error!, style: TextStyle(color: CrediColors.rojo)),
+              ),
             if (!_cargando && _error == null && lista.isEmpty)
               store.clientes.isEmpty
                   ? EstadoVacio(
                       icono: Icons.group_add_outlined,
                       titulo: 'Aún no tienes clientes',
-                      detalle: 'Registra al primero con su DNI o carné y la foto de su documento.',
+                      detalle:
+                          'Registra al primero con su DNI o carné y la foto de su documento.',
                       textoBoton: 'Registrar cliente',
                       onBoton: () async {
-                        await Navigator.push(context, MaterialPageRoute(builder: (_) => const ClienteFormPage()));
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const ClienteFormPage(),
+                          ),
+                        );
                         if (mounted) _cargarClientes();
                       },
                     )
                   : const EstadoVacio(
                       icono: Icons.search_off,
                       titulo: 'No encontré clientes',
-                      detalle: 'Prueba con otro nombre o DNI, o cambia el filtro de arriba.',
+                      detalle:
+                          'Prueba con otro nombre o DNI, o cambia el filtro de arriba.',
                     ),
-            if (!_cargando && _error == null && lista.isNotEmpty) Text('${lista.length} clientes', style: TextStyle(color: CrediColors.muted, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 8),
-            if (!_cargando && _error == null) ...lista.map((c) => Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Tarjeta(
-                color: prestamosVigentesDe(store.prestamos, c.id).length >= maximoPrestamosPorCliente
-                    ? CrediColors.ambarSuave
-                    : null,
-                franja: store.estadoCliente(c) == 'ATRASADO'
-                    ? rojoAlerta
-                    : (prestamosVigentesDe(store.prestamos, c.id).length >= maximoPrestamosPorCliente
-                        ? CrediColors.ambar
-                        : null),
-                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HistorialClientePage(cliente: c))),
-                child: Row(children: [
-                  AvatarIni(texto: c.iniciales), const SizedBox(width: 10),
-                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(c.nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
-                    Text(etiquetaDocumento(c.dni), style: TextStyle(color: CrediColors.muted, fontSize: 12)),
-                  ])),
-                  ChipEstado(texto: store.estadoCliente(c)),
-                ]),
+            if (!_cargando && _error == null && lista.isNotEmpty)
+              Text(
+                '${lista.length} clientes',
+                style: TextStyle(
+                  color: CrediColors.muted,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            )),
+            const SizedBox(height: 8),
+            if (!_cargando && _error == null)
+              ...lista.map(
+                (c) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Tarjeta(
+                    color:
+                        prestamosVigentesDe(store.prestamos, c.id).length >=
+                            maximoPrestamosPorCliente
+                        ? CrediColors.ambarSuave
+                        : null,
+                    franja: store.estadoCliente(c) == 'ATRASADO'
+                        ? rojoAlerta
+                        : (prestamosVigentesDe(store.prestamos, c.id).length >=
+                                  maximoPrestamosPorCliente
+                              ? CrediColors.ambar
+                              : null),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => HistorialClientePage(cliente: c),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        AvatarIni(texto: c.iniciales),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                c.nombre,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                etiquetaDocumento(c.dni),
+                                style: TextStyle(
+                                  color: CrediColors.muted,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        ChipEstado(texto: store.estadoCliente(c)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -2386,7 +2647,10 @@ class _AvisosVencimiento extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Vencimientos', style: TextStyle(fontWeight: FontWeight.w800)),
+            const Text(
+              'Vencimientos',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
             const SizedBox(height: 4),
             Text(
               avisos.isEmpty
@@ -2415,8 +2679,12 @@ class _AvisosVencimiento extends StatelessWidget {
                   child: Row(
                     children: [
                       Icon(
-                        aviso.vencido ? Icons.notification_important_outlined : Icons.notifications_none,
-                        color: aviso.vencido ? CrediColors.rojo : CrediColors.vino,
+                        aviso.vencido
+                            ? Icons.notification_important_outlined
+                            : Icons.notifications_none,
+                        color: aviso.vencido
+                            ? CrediColors.rojo
+                            : CrediColors.vino,
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -2427,9 +2695,17 @@ class _AvisosVencimiento extends StatelessWidget {
                               '${cliente.nombre} · #${aviso.prestamo.codigo}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontWeight: FontWeight.w700),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
-                            Text(texto, style: TextStyle(color: CrediColors.muted, fontSize: 12)),
+                            Text(
+                              texto,
+                              style: TextStyle(
+                                color: CrediColors.muted,
+                                fontSize: 12,
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -2455,7 +2731,9 @@ class _FotosCliente extends StatefulWidget {
 }
 
 class _FotosClienteState extends State<_FotosCliente> {
-  late Future<List<DocumentoCliente>> _fotos = leerDocumentosCliente(widget.clienteId);
+  late Future<List<DocumentoCliente>> _fotos = leerDocumentosCliente(
+    widget.clienteId,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -2484,33 +2762,42 @@ class _FotosClienteState extends State<_FotosCliente> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Documento', style: TextStyle(fontWeight: FontWeight.w800)),
-            const SizedBox(height: 8),
-            ...fotos.asMap().entries.map(
-              (entrada) {
-                final foto = entrada.value;
-                final titulo = esPdf(foto.bytes)
-                    ? '${foto.etiqueta} en PDF'
-                    : '${foto.etiqueta} · ${entrada.key == 0 ? 'Cara frontal' : entrada.key == 1 ? 'Cara posterior' : 'Otra foto'}';
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Tarjeta(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(titulo, style: const TextStyle(fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 8),
-                        FotoGuardada(
-                          bytes: foto.bytes,
-                          titulo: titulo,
-                          nombreArchivo: 'crediapp-${foto.tipo}-${entrada.key + 1}',
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
+            const Text(
+              'Documento',
+              style: TextStyle(fontWeight: FontWeight.w800),
             ),
+            const SizedBox(height: 8),
+            ...fotos.asMap().entries.map((entrada) {
+              final foto = entrada.value;
+              final titulo = esPdf(foto.bytes)
+                  ? '${foto.etiqueta} en PDF'
+                  : '${foto.etiqueta} · ${entrada.key == 0
+                        ? 'Cara frontal'
+                        : entrada.key == 1
+                        ? 'Cara posterior'
+                        : 'Otra foto'}';
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Tarjeta(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        titulo,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 8),
+                      FotoGuardada(
+                        bytes: foto.bytes,
+                        titulo: titulo,
+                        nombreArchivo:
+                            'crediapp-${foto.tipo}-${entrada.key + 1}',
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
           ],
         );
       },
@@ -2530,20 +2817,75 @@ class ClienteFormPage extends StatefulWidget {
 class _ClienteFormPageState extends State<ClienteFormPage> {
   late final nombre = TextEditingController(text: widget.cliente?.nombre ?? '');
   late final dni = TextEditingController(text: widget.cliente?.dni ?? '');
-  late String _tipoDocumento = RegExp(r'^\d{8}$').hasMatch(widget.cliente?.dni ?? '12345678')
+  final verificador = TextEditingController();
+  late String _tipoDocumento =
+      RegExp(r'^\d{8}$').hasMatch(widget.cliente?.dni ?? '12345678')
       ? 'dni'
       : 'carnet';
   final _fotos = <Uint8List>[];
-  Uint8List? _pdf;
-  String _nombrePdf = '';
-  String _modoDocumento = 'fotos';
   bool _eligiendoFoto = false;
+  bool _consentimiento = false;
   late final telefono = TextEditingController(
     text: widget.cliente?.telefono ?? '',
   );
   late final direccion = TextEditingController(
     text: widget.cliente?.direccion ?? '',
   );
+
+  bool get _tienePrestamos =>
+      editando && store.prestamos.any((p) => p.clienteId == widget.cliente!.id);
+
+  Future<void> _eliminarCliente() async {
+    final cliente = widget.cliente!;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Eliminar cliente'),
+        content: Text(
+          '${cliente.nombre} se borra con su foto del documento. No se puede deshacer.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(d, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: CrediColors.rojo),
+            onPressed: () => Navigator.pop(d, true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _guardando = true);
+    try {
+      await Supabase.instance.client.rpc(
+        'eliminar_cliente',
+        params: {'p_id': cliente.id},
+      );
+      store.quitarCliente(cliente.id);
+      if (!mounted) return;
+      aviso(context, 'Cliente eliminado');
+      Navigator.pop(context);
+    } catch (e) {
+      if (!mounted) return;
+      aviso(
+        context,
+        _mensajeSinConexion(e) ??
+            mensajeReglaServidor(e) ??
+            'No se pudo eliminar el cliente. Inténtalo de nuevo.',
+      );
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    verificador.dispose();
+    super.dispose();
+  }
 
   bool get editando => widget.cliente != null;
   bool _guardando = false;
@@ -2562,17 +2904,19 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
   String? _validarDni(String? valor) {
     if (editando) return null;
     final texto = (valor ?? '').trim();
-    final repetido = store.clientes.any((c) => c.dni.toLowerCase() == texto.toLowerCase());
+    final repetido = store.clientes.any(
+      (c) => c.dni.toLowerCase() == texto.toLowerCase(),
+    );
     return validarNumeroDocumento(_tipoDocumento, texto, repetido: repetido);
   }
 
-  String? get _faltaDocumento => editando
-      ? null
-      : validarArchivosDocumento(
-          fotos: _fotos.length,
-          tienePdf: _pdf != null,
-          modoPdf: _modoDocumento == 'pdf',
-        );
+  String? _validarVerificador(String? valor) {
+    if (editando || _tipoDocumento != 'dni') return null;
+    return errorVerificadorDni(dni.text, valor);
+  }
+
+  String? get _faltaDocumento =>
+      editando ? null : validarArchivosDocumento(fotos: _fotos.length);
 
   Future<void> _agregarFoto(ImageSource origen) async {
     if (_eligiendoFoto || _fotos.length >= fotosDocumentoMaximo) return;
@@ -2603,7 +2947,10 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
         utiles.add(bytes);
       }
       if (utiles.isEmpty) {
-        aviso(context, 'Esa foto no sirve. Tómala de nuevo, más cerca del documento.');
+        aviso(
+          context,
+          'Esa foto no sirve. Tómala de nuevo, más cerca del documento.',
+        );
         return;
       }
       setState(() {
@@ -2617,34 +2964,23 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
     }
   }
 
-  Future<void> _elegirPdf() async {
-    if (_eligiendoFoto) return;
-    setState(() => _eligiendoFoto = true);
+  String? _validarTelefono(String? valor) => errorCelular(valor);
+
+  /// La foto muestra el número escrito: el servidor pasa el cliente a verificado.
+  /// Si falla (por ejemplo, el SQL todavía no está), queda pendiente.
+  Future<void> _verificarPorFoto(String clienteId) async {
     try {
-      final resultado = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: const ['pdf'],
-        withData: true,
+      await Supabase.instance.client.rpc(
+        'verificar_cliente_por_foto',
+        params: {'p_cliente_id': clienteId},
       );
-      final archivo = resultado?.files.single;
-      final bytes = archivo?.bytes;
-      if (!mounted || bytes == null) return;
-      if (!esPdf(bytes) || bytes.length < 100 || bytes.length > 1400000) {
-        aviso(context, 'Elige un PDF de menos de 1.4 MB.');
-        return;
+      for (final c in store.clientes) {
+        if (c.id == clienteId) c.verificacion = 'verificado';
       }
-      setState(() {
-        _pdf = bytes;
-        _nombrePdf = (archivo?.name ?? '').trim();
-      });
-    } catch (_) {
-      if (mounted) aviso(context, 'No se pudo abrir el PDF.');
-    } finally {
-      if (mounted) setState(() => _eligiendoFoto = false);
+    } catch (e) {
+      debugPrint('No se pudo verificar el cliente por la foto: $e');
     }
   }
-
-  String? _validarTelefono(String? valor) => errorCelular(valor);
 
   Future<void> _guardarCliente() async {
     if (_guardando) return;
@@ -2658,22 +2994,100 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
     final dniIngresado = dni.text.trim();
     final telefonoIngresado = telefono.text.trim();
     final usuario = Supabase.instance.client.auth.currentUser;
-    if (usuario == null) { aviso(context, 'Tu sesión ha caducado. Inicia sesión nuevamente.'); return; }
+    if (usuario == null) {
+      aviso(context, 'Tu sesión ha caducado. Inicia sesión nuevamente.');
+      return;
+    }
+    // La foto se lee en el teléfono. Si muestra otro número, se frena.
+    // Si muestra el mismo, el cliente se verifica solo. Si no se lee, queda
+    // pendiente para que el administrador lo revise.
+    ResultadoRevisionFotos? revision;
+    if (!editando && _fotos.isNotEmpty) {
+      setState(() => _guardando = true);
+      revision = await revisarFotosDocumento(
+        fotos: List<Uint8List>.from(_fotos),
+        documento: dniIngresado,
+        nombre: nombreIngresado,
+      );
+      if (!mounted) return;
+      setState(() => _guardando = false);
+      final errorFoto = revision.bloqueo;
+      if (errorFoto != null) {
+        await showDialog<void>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: const Text('Revisa la foto del documento'),
+            content: Text(errorFoto),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pop(c),
+                child: const Text('Entendido'),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
+    }
     setState(() => _guardando = true);
     try {
       final clienteId = editando ? widget.cliente!.id : '';
       var idGuardado = clienteId;
       if (editando) {
-        await Supabase.instance.client.from('clientes').update({ 'telefono_cliente': telefonoIngresado, 'direccion_cliente': direccion.text.trim() }).eq('id', widget.cliente!.id).eq('usuario_id', usuario.id);
-        store.editarCliente(widget.cliente!, telefono: telefonoIngresado, direccion: direccion.text.trim());
+        await Supabase.instance.client
+            .from('clientes')
+            .update({
+              'telefono_cliente': telefonoIngresado,
+              'direccion_cliente': direccion.text.trim(),
+            })
+            .eq('id', widget.cliente!.id)
+            .eq('usuario_id', usuario.id);
+        store.editarCliente(
+          widget.cliente!,
+          telefono: telefonoIngresado,
+          direccion: direccion.text.trim(),
+        );
       } else {
-        final fila = await Supabase.instance.client.from('clientes').insert({ 'usuario_id': usuario.id, 'nombre_cliente': nombreIngresado, 'dni_cliente': dniIngresado, 'telefono_cliente': telefonoIngresado, 'direccion_cliente': direccion.text.trim() }).select('id, nombre_cliente, dni_cliente, telefono_cliente, direccion_cliente').single();
+        final datosCliente = <String, dynamic>{
+          'usuario_id': usuario.id,
+          'nombre_cliente': nombreIngresado,
+          'dni_cliente': dniIngresado,
+          'telefono_cliente': telefonoIngresado,
+          'direccion_cliente': direccion.text.trim(),
+        };
+        Future<Map<String, dynamic>> insertarCliente(
+          Map<String, dynamic> datos,
+        ) => Supabase.instance.client
+            .from('clientes')
+            .insert(datos)
+            .select(
+              'id, nombre_cliente, dni_cliente, telefono_cliente, direccion_cliente',
+            )
+            .single();
+        Map<String, dynamic> fila;
+        try {
+          fila = await insertarCliente({
+            ...datosCliente,
+            'consentimiento_datos_en': DateTime.now().toUtc().toIso8601String(),
+          });
+        } catch (e) {
+          // Si el SQL nuevo todavía no está en Supabase, se guarda sin la fecha.
+          if (!e.toString().contains('consentimiento_datos_en')) rethrow;
+          fila = await insertarCliente(datosCliente);
+        }
         idGuardado = fila['id'].toString();
-        store.agregarCliente(Cliente(id: idGuardado, nombre: fila['nombre_cliente'].toString(), dni: fila['dni_cliente'].toString(), telefono: fila['telefono_cliente'].toString(), direccion: (fila['direccion_cliente'] ?? '').toString()));
+        store.agregarCliente(
+          Cliente(
+            id: idGuardado,
+            nombre: fila['nombre_cliente'].toString(),
+            dni: fila['dni_cliente'].toString(),
+            telefono: fila['telefono_cliente'].toString(),
+            direccion: (fila['direccion_cliente'] ?? '').toString(),
+            verificacion: 'pendiente',
+          ),
+        );
       }
-      final archivos = _modoDocumento == 'pdf' && _pdf != null
-          ? <Uint8List>[_pdf!]
-          : List<Uint8List>.from(_fotos);
+      final archivos = List<Uint8List>.from(_fotos);
       if (archivos.isNotEmpty) {
         try {
           for (final bytes in archivos) {
@@ -2705,8 +3119,19 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
           return;
         }
       }
+      if (!editando && (revision?.coincide ?? false)) {
+        await _verificarPorFoto(idGuardado);
+      }
       if (!mounted) return;
-      aviso(context, archivos.isEmpty ? 'Cliente actualizado.' : 'Cliente guardado con el documento.');
+      final pendiente = !editando && revision != null && !revision.coincide;
+      aviso(
+        context,
+        archivos.isEmpty
+            ? 'Cliente actualizado.'
+            : pendiente
+            ? 'Cliente guardado. No pude leer el número en la foto, así que queda pendiente hasta que el administrador lo revise.'
+            : 'Cliente guardado con el documento.',
+      );
       Navigator.pop(context);
     } catch (e) {
       if (!mounted) return;
@@ -2718,7 +3143,9 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
                 ? 'Ese DNI ya está registrado.'
                 : 'No se pudo guardar el cliente. Inténtalo de nuevo.'),
       );
-    } finally { if (mounted) setState(() => _guardando = false); }
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
   }
 
   @override
@@ -2729,100 +3156,102 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
         key: _form,
         autovalidateMode: AutovalidateMode.onUserInteraction,
         child: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          Campo(
-            label: 'Nombres y apellidos',
-            controller: nombre,
-            readOnly: editando,
-            hint: 'María López',
-            ayuda: 'Como figura en el DNI',
-            validator: _validarNombre,
-            inputFormatters: [
-              FilteringTextInputFormatter.allow(
-                RegExp(r"[a-zA-ZáéíóúÁÉÍÓÚüÜñÑ'’\- ]"),
-              ),
-            ],
-          ),
-          Text(
-            editando ? 'Documento' : 'Tipo de documento',
-            style: const TextStyle(fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 8),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'dni', label: Text('DNI')),
-              ButtonSegment(value: 'carnet', label: Text('Carné')),
-            ],
-            selected: {_tipoDocumento},
-            onSelectionChanged: editando
-                ? null
-                : (valor) => setState(() => _tipoDocumento = valor.first),
-          ),
-          const SizedBox(height: 12),
-          Campo(
-            label: _tipoDocumento == 'carnet' ? 'Carné de extranjería' : 'Documento (DNI)',
-            controller: dni,
-            keyboard: _tipoDocumento == 'carnet' ? TextInputType.text : TextInputType.number,
-            readOnly: editando,
-            hint: _tipoDocumento == 'carnet' ? '001234567' : '12345678',
-            ayuda: _tipoDocumento == 'carnet'
-                ? '9 caracteres, sin repetir otro cliente'
-                : '8 dígitos, sin repetir otro cliente',
-            validator: _validarDni,
-            inputFormatters: [
-              _tipoDocumento == 'carnet'
-                  ? FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]'))
-                  : FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(_tipoDocumento == 'carnet' ? 9 : 8),
-            ],
-          ),
-          Campo(
-            label: 'Teléfono',
-            controller: telefono,
-            keyboard: TextInputType.phone,
-            hint: '987654321',
-            ayuda: '9 dígitos y empieza con 9',
-            validator: _validarTelefono,
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(9),
-            ],
-          ),
-          Campo(
-            label: 'Dirección',
-            controller: direccion,
-            hint: 'Av. Ejemplo 123, distrito',
-            ayuda: 'Obligatoria. Calle, número y distrito.',
-            validator: errorDireccion,
-            inputFormatters: [LengthLimitingTextInputFormatter(120)],
-          ),
-          const Text(
-            'Documento del cliente',
-            style: TextStyle(fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            editando
-                ? 'Puedes agregar fotos de las dos caras o un PDF. No reemplaza las que ya estaban.'
-                : 'Obligatorio. Fotos de las dos caras, hasta 3, o un PDF del documento.',
-            style: TextStyle(color: CrediColors.muted, height: 1.35),
-          ),
-          const SizedBox(height: 8),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'fotos', label: Text('Fotos')),
-              ButtonSegment(value: 'pdf', label: Text('PDF')),
-            ],
-            selected: {_modoDocumento},
-            onSelectionChanged: _guardando
-                ? null
-                : (valor) => setState(() => _modoDocumento = valor.first),
-          ),
-          const SizedBox(height: 12),
-          if (_modoDocumento == 'fotos') ...[
+          padding: const EdgeInsets.all(20),
+          children: [
+            Campo(
+              label: 'Nombres y apellidos',
+              controller: nombre,
+              readOnly: editando,
+              hint: 'María López',
+              ayuda: 'Como figura en el DNI',
+              validator: _validarNombre,
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(
+                  RegExp(r"[a-zA-ZáéíóúÁÉÍÓÚüÜñÑ'’\- ]"),
+                ),
+              ],
+            ),
             Text(
-              'Cara frontal y cara posterior. La tercera foto es opcional.',
+              editando ? 'Documento' : 'Tipo de documento',
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 8),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'dni', label: Text('DNI')),
+                ButtonSegment(value: 'carnet', label: Text('Carné')),
+              ],
+              selected: {_tipoDocumento},
+              onSelectionChanged: editando
+                  ? null
+                  : (valor) => setState(() => _tipoDocumento = valor.first),
+            ),
+            const SizedBox(height: 12),
+            Campo(
+              label: _tipoDocumento == 'carnet'
+                  ? 'Carné de extranjería'
+                  : 'Documento (DNI)',
+              controller: dni,
+              keyboard: _tipoDocumento == 'carnet'
+                  ? TextInputType.text
+                  : TextInputType.number,
+              readOnly: editando,
+              hint: _tipoDocumento == 'carnet' ? '001234567' : '12345678',
+              ayuda: _tipoDocumento == 'carnet'
+                  ? '9 caracteres, sin repetir otro cliente'
+                  : '8 dígitos, sin repetir otro cliente',
+              validator: _validarDni,
+              inputFormatters: [
+                _tipoDocumento == 'carnet'
+                    ? FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]'))
+                    : FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(
+                  _tipoDocumento == 'carnet' ? 9 : 8,
+                ),
+              ],
+            ),
+            if (!editando && _tipoDocumento == 'dni')
+              Campo(
+                label: 'Dígito verificador del DNI',
+                controller: verificador,
+                hint: '1',
+                ayuda:
+                    'El número o letra que va después del guion, junto al DNI',
+                validator: _validarVerificador,
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9A-Za-z]')),
+                  LengthLimitingTextInputFormatter(1),
+                ],
+              ),
+            Campo(
+              label: 'Teléfono',
+              controller: telefono,
+              keyboard: TextInputType.phone,
+              hint: '987654321',
+              ayuda: '9 dígitos y empieza con 9',
+              validator: _validarTelefono,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(9),
+              ],
+            ),
+            Campo(
+              label: 'Dirección',
+              controller: direccion,
+              hint: 'Av. Ejemplo 123, distrito',
+              ayuda: 'Obligatoria. Calle, número y distrito.',
+              validator: errorDireccion,
+              inputFormatters: [LengthLimitingTextInputFormatter(120)],
+            ),
+            const Text(
+              'Documento del cliente',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              editando
+                  ? 'Puedes agregar fotos de las dos caras. No reemplaza las que ya estaban.'
+                  : 'Obligatorio. Fotos de las dos caras del documento, hasta 3.',
               style: TextStyle(color: CrediColors.muted, height: 1.35),
             ),
             const SizedBox(height: 8),
@@ -2837,12 +3266,17 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
                     Row(
                       children: [
                         Expanded(
-                          child: Text(titulo, style: const TextStyle(fontWeight: FontWeight.w700)),
+                          child: Text(
+                            titulo,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
                         ),
                         TextButton(
                           onPressed: _guardando
                               ? null
-                              : () => setState(() => _fotos.removeAt(entrada.key)),
+                              : () => setState(
+                                  () => _fotos.removeAt(entrada.key),
+                                ),
                           child: const Text('Quitar'),
                         ),
                       ],
@@ -2885,70 +3319,61 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
                   _faltaDocumento!,
-                  style: TextStyle(color: CrediColors.vino, fontWeight: FontWeight.w600),
+                  style: TextStyle(
+                    color: CrediColors.vino,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
-          ] else ...[
-            Text(
-              'Un PDF con las dos caras del documento.',
-              style: TextStyle(color: CrediColors.muted, height: 1.35),
-            ),
-            const SizedBox(height: 8),
-            if (_pdf != null)
-              Tarjeta(
-                child: Row(
-                  children: [
-                    Icon(Icons.picture_as_pdf_outlined, color: CrediColors.vino),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        _nombrePdf.isEmpty ? 'Documento.pdf' : _nombrePdf,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: _guardando
-                          ? null
-                          : () => setState(() {
-                                _pdf = null;
-                                _nombrePdf = '';
-                              }),
-                      child: const Text('Quitar'),
-                    ),
-                  ],
+            if (!editando)
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: _consentimiento,
+                onChanged: _guardando
+                    ? null
+                    : (v) => setState(() => _consentimiento = v ?? false),
+                title: const Text(
+                  'El cliente autoriza que se guarde su documento y se use solo para evaluar y gestionar su préstamo.',
+                  style: TextStyle(fontSize: 13, height: 1.35),
                 ),
-              )
-            else
-              OutlinedButton.icon(
-                onPressed: _eligiendoFoto || _guardando ? null : _elegirPdf,
-                icon: const Icon(Icons.upload_file_outlined),
-                label: const Text('Subir PDF'),
               ),
-            if (!editando && _pdf == null)
+            const SizedBox(height: 12),
+            if (editando)
               Padding(
-                padding: EdgeInsets.only(top: 8),
+                padding: EdgeInsets.only(bottom: 12),
                 child: Text(
-                  'Falta el PDF del documento.',
-                  style: TextStyle(color: CrediColors.vino, fontWeight: FontWeight.w600),
+                  'El nombre y el documento quedan bloqueados.',
+                  style: TextStyle(color: CrediColors.muted, fontSize: 12),
                 ),
               ),
-          ],
-          const SizedBox(height: 12),
-          if (editando)
-            Padding(
-              padding: EdgeInsets.only(bottom: 12),
-              child: Text(
-                'El nombre y el documento quedan bloqueados.',
-                style: TextStyle(color: CrediColors.muted, fontSize: 12),
-              ),
+            BotonVino(
+              texto: editando ? 'Guardar cambios' : 'Guardar cliente',
+              onPressed:
+                  _guardando ||
+                      _faltaDocumento != null ||
+                      (!editando && !_consentimiento)
+                  ? null
+                  : _guardarCliente,
             ),
-          BotonVino(
-            texto: editando ? 'Guardar cambios' : 'Guardar cliente',
-            onPressed: _guardando || _faltaDocumento != null ? null : _guardarCliente,
-          ),
-        ],
+            if (editando) ...[
+              const SizedBox(height: 12),
+              if (_tienePrestamos)
+                Text(
+                  'Este cliente tiene préstamos, por eso no se puede eliminar. Si hay un error, pídele al administrador que lo revise.',
+                  style: TextStyle(color: CrediColors.muted, fontSize: 12),
+                )
+              else
+                OutlinedButton.icon(
+                  onPressed: _guardando ? null : _eliminarCliente,
+                  icon: Icon(Icons.delete_outline, color: CrediColors.rojo),
+                  label: Text(
+                    'Eliminar cliente',
+                    style: TextStyle(color: CrediColors.rojo),
+                  ),
+                ),
+            ],
+          ],
         ),
       ),
     );
@@ -2965,7 +3390,9 @@ class HistorialClientePage extends StatelessWidget {
     MapEntry<Prestamo, Cuota>? elegida;
     DateTime? fechaElegida;
     for (final p in store.prestamosDe(cliente.id)) {
-      if (p.estado == EstadoPrestamo.cancelado || p.estado == EstadoPrestamo.finalizado) continue;
+      if (p.estado == EstadoPrestamo.cancelado ||
+          p.estado == EstadoPrestamo.finalizado)
+        continue;
       final cuota = cuotaEnTurno(p);
       final vence = cuota == null ? null : parseFecha(cuota.fecha);
       if (cuota == null || vence == null) continue;
@@ -2974,7 +3401,8 @@ class HistorialClientePage extends StatelessWidget {
         fechaElegida = vence;
       }
     }
-    if (elegida != null) return mensajeDeCuota(cliente, elegida.key, elegida.value);
+    if (elegida != null)
+      return mensajeDeCuota(cliente, elegida.key, elegida.value);
     final nombre = primerNombre(cliente.nombre);
     final yo = primerNombre(nombreDelPrestamista());
     return '${nombre.isEmpty ? 'Hola' : 'Hola $nombre'}, te escribe ${yo.isEmpty ? 'tu prestamista' : yo}. ';
@@ -3082,7 +3510,8 @@ class HistorialClientePage extends StatelessWidget {
             style: TextStyle(fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 8),
-          if (prestamosVigentesDe(store.prestamos, cliente.id).length >= maximoPrestamosPorCliente)
+          if (prestamosVigentesDe(store.prestamos, cliente.id).length >=
+              maximoPrestamosPorCliente)
             Container(
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.all(12),
@@ -3098,7 +3527,10 @@ class HistorialClientePage extends StatelessWidget {
                   const Expanded(
                     child: Text(
                       'Tiene 2 préstamos vigentes: el máximo permitido. No se le puede dar otro hasta que termine uno.',
-                      style: TextStyle(fontWeight: FontWeight.w600, height: 1.3),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        height: 1.3,
+                      ),
                     ),
                   ),
                 ],
@@ -3108,16 +3540,21 @@ class HistorialClientePage extends StatelessWidget {
             const EstadoVacio(
               icono: Icons.credit_card_outlined,
               titulo: 'Sin préstamos todavía',
-              detalle: 'Cuando le registres un préstamo, aquí verás su comportamiento de pago.',
+              detalle:
+                  'Cuando le registres un préstamo, aquí verás su comportamiento de pago.',
             ),
           ...lista.map(
             (p) => Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Tarjeta(
-                color: ordenDelPrestamo(store.prestamos, p) == 2 ? CrediColors.ambarSuave : null,
+                color: ordenDelPrestamo(store.prestamos, p) == 2
+                    ? CrediColors.ambarSuave
+                    : null,
                 franja: p.estado == EstadoPrestamo.atrasado
                     ? rojoAlerta
-                    : (ordenDelPrestamo(store.prestamos, p) == 2 ? CrediColors.ambar : null),
+                    : (ordenDelPrestamo(store.prestamos, p) == 2
+                          ? CrediColors.ambar
+                          : null),
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(
@@ -3141,7 +3578,9 @@ class HistorialClientePage extends StatelessWidget {
                           children: [
                             Text(
                               soles(p.monto),
-                              style: const TextStyle(fontWeight: FontWeight.w800),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                             ChipEstado(texto: etiquetaEstado(p.estado)),
                           ],
@@ -3207,13 +3646,17 @@ class EstadoPrestamosPage extends StatelessWidget {
             (p) => Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Tarjeta(
-                color: ordenDelPrestamo(store.prestamos, p) == 2 ? CrediColors.ambarSuave : null,
+                color: ordenDelPrestamo(store.prestamos, p) == 2
+                    ? CrediColors.ambarSuave
+                    : null,
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text(ordenDelPrestamo(store.prestamos, p) == 2
-                          ? 'Préstamo #${p.codigo} · 2.º préstamo'
-                          : 'Préstamo #${p.codigo}'),
+                      child: Text(
+                        ordenDelPrestamo(store.prestamos, p) == 2
+                            ? 'Préstamo #${p.codigo} · 2.º préstamo'
+                            : 'Préstamo #${p.codigo}',
+                      ),
                     ),
                     ChipEstado(texto: etiquetaEstado(p.estado)),
                   ],
@@ -3283,7 +3726,9 @@ class _PrestamosPageState extends State<PrestamosPage> {
   Widget build(BuildContext context) {
     final lista = store.prestamos.where((p) {
       final coincidencias = store.clientes.where((c) => c.id == p.clienteId);
-      final cliente = coincidencias.isEmpty ? '' : coincidencias.first.nombre.toLowerCase();
+      final cliente = coincidencias.isEmpty
+          ? ''
+          : coincidencias.first.nombre.toLowerCase();
       final dni = coincidencias.isEmpty ? '' : coincidencias.first.dni;
       final okTexto =
           cliente.contains(q.toLowerCase()) ||
@@ -3328,21 +3773,26 @@ class _PrestamosPageState extends State<PrestamosPage> {
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
-              children: ['Todos', 'Activos', 'Atrasados', 'Cancelados', 'Finalizados'].map((
-                f,
-              ) {
-                final sel = filtro == f;
-                return ChoiceChip(
-                  label: Text(f),
-                  selected: sel,
-                  selectedColor: CrediColors.vinoBoton,
-                  labelStyle: TextStyle(
-                    color: sel ? Colors.white : CrediColors.texto,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  onSelected: (_) => setState(() => filtro = f),
-                );
-              }).toList(),
+              children:
+                  [
+                    'Todos',
+                    'Activos',
+                    'Atrasados',
+                    'Cancelados',
+                    'Finalizados',
+                  ].map((f) {
+                    final sel = filtro == f;
+                    return ChoiceChip(
+                      label: Text(f),
+                      selected: sel,
+                      selectedColor: CrediColors.vinoBoton,
+                      labelStyle: TextStyle(
+                        color: sel ? Colors.white : CrediColors.texto,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      onSelected: (_) => setState(() => filtro = f),
+                    );
+                  }).toList(),
             ),
             const SizedBox(height: 10),
             if (_cargando)
@@ -3353,11 +3803,19 @@ class _PrestamosPageState extends State<PrestamosPage> {
             if (!_cargando && _errorCarga != null)
               Padding(
                 padding: const EdgeInsets.all(16),
-                child: Column(children: [
-                  Text(_errorCarga!, style: TextStyle(color: CrediColors.rojo)),
-                  const SizedBox(height: 8),
-                  OutlinedButton(onPressed: _cargarPrestamosSupabase, child: const Text('Reintentar')),
-                ]),
+                child: Column(
+                  children: [
+                    Text(
+                      _errorCarga!,
+                      style: TextStyle(color: CrediColors.rojo),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton(
+                      onPressed: _cargarPrestamosSupabase,
+                      child: const Text('Reintentar'),
+                    ),
+                  ],
+                ),
               ),
             if (!_cargando && _errorCarga == null && lista.isEmpty)
               q.isEmpty && filtro == 'Todos'
@@ -3367,94 +3825,117 @@ class _PrestamosPageState extends State<PrestamosPage> {
                       detalle: store.clientes.isEmpty
                           ? 'Primero registra a un cliente. Después podrás armar su préstamo con las cuotas.'
                           : 'Crea el primero y verás aquí su avance cuota por cuota.',
-                      textoBoton: store.clientes.isEmpty ? 'Registrar cliente' : 'Nuevo préstamo',
+                      textoBoton: store.clientes.isEmpty
+                          ? 'Registrar cliente'
+                          : 'Nuevo préstamo',
                       onBoton: () => Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (_) => store.clientes.isEmpty ? const ClienteFormPage() : const NuevoPrestamoPage(),
+                          builder: (_) => store.clientes.isEmpty
+                              ? const ClienteFormPage()
+                              : const NuevoPrestamoPage(),
                         ),
                       ),
                     )
                   : const EstadoVacio(
                       icono: Icons.search_off,
                       titulo: 'No encontré préstamos',
-                      detalle: 'Prueba con otro nombre o cambia el filtro de arriba.',
+                      detalle:
+                          'Prueba con otro nombre o cambia el filtro de arriba.',
                     ),
-            if (!_cargando && _errorCarga == null) ...lista.map((p) {
-              final coincidenciasCliente = store.clientes.where((x) => x.id == p.clienteId).toList();
-              final c = coincidenciasCliente.isNotEmpty ? coincidenciasCliente.first : Cliente(id: p.clienteId, nombre: 'Cliente no encontrado', dni: '', telefono: '', direccion: '');
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Tarjeta(
-                  color: ordenDelPrestamo(store.prestamos, p) == 2 ? CrediColors.ambarSuave : null,
-                  franja: p.estado == EstadoPrestamo.atrasado
-                      ? rojoAlerta
-                      : ordenDelPrestamo(store.prestamos, p) == 2
-                          ? CrediColors.ambar
-                          : p.estado == EstadoPrestamo.activo
-                              ? CrediColors.verde
-                              : null,
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => DetallePrestamoPage(prestamo: p),
+            if (!_cargando && _errorCarga == null)
+              ...lista.map((p) {
+                final coincidenciasCliente = store.clientes
+                    .where((x) => x.id == p.clienteId)
+                    .toList();
+                final c = coincidenciasCliente.isNotEmpty
+                    ? coincidenciasCliente.first
+                    : Cliente(
+                        id: p.clienteId,
+                        nombre: 'Cliente no encontrado',
+                        dni: '',
+                        telefono: '',
+                        direccion: '',
+                      );
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Tarjeta(
+                    color: ordenDelPrestamo(store.prestamos, p) == 2
+                        ? CrediColors.ambarSuave
+                        : null,
+                    franja: p.estado == EstadoPrestamo.atrasado
+                        ? rojoAlerta
+                        : ordenDelPrestamo(store.prestamos, p) == 2
+                        ? CrediColors.ambar
+                        : p.estado == EstadoPrestamo.activo
+                        ? CrediColors.verde
+                        : null,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => DetallePrestamoPage(prestamo: p),
+                      ),
                     ),
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          AvatarIni(texto: c.iniciales),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            AvatarIni(texto: c.iniciales),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    c.nombre,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  Text(
+                                    ordenDelPrestamo(store.prestamos, p) == 2
+                                        ? 'Préstamo #${p.codigo} · 2.º préstamo'
+                                        : 'Préstamo #${p.codigo}',
+                                    style: TextStyle(
+                                      color: CrediColors.muted,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 Text(
-                                  c.nombre,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                  soles(
+                                    p.estado == EstadoPrestamo.cancelado
+                                        ? 0
+                                        : p.monto,
+                                  ),
                                   style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
+                                    fontWeight: FontWeight.w800,
                                   ),
                                 ),
-                                Text(
-                                  ordenDelPrestamo(store.prestamos, p) == 2
-                                      ? 'Préstamo #${p.codigo} · 2.º préstamo'
-                                      : 'Préstamo #${p.codigo}',
-                                  style: TextStyle(
-                                    color: CrediColors.muted,
-                                    fontSize: 12,
-                                  ),
-                                ),
+                                ChipEstado(texto: etiquetaEstado(p.estado)),
                               ],
                             ),
-                          ),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(
-                                soles(
-                                  p.estado == EstadoPrestamo.cancelado
-                                      ? 0
-                                      : p.monto,
-                                ),
-                                style: const TextStyle(fontWeight: FontWeight.w800),
-                              ),
-                              ChipEstado(texto: etiquetaEstado(p.estado)),
-                            ],
+                          ],
+                        ),
+                        if (p.cuotas.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          BarraAvance(
+                            pagadas: p.pagadas,
+                            total: p.cuotas.length,
                           ),
                         ],
-                      ),
-                      if (p.cuotas.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        BarraAvance(pagadas: p.pagadas, total: p.cuotas.length),
                       ],
-                    ],
+                    ),
                   ),
-                ),
-              );
-            }),
+                );
+              }),
           ],
         ),
       ),
@@ -3468,9 +3949,14 @@ class _LimiteNumericoFormatter extends TextInputFormatter {
   final int decimales;
 
   @override
-  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
     if (newValue.text.isEmpty) return newValue;
-    final patron = decimales > 0 ? RegExp('^[0-9]*[.,]?[0-9]{0,$decimales}\$') : RegExp(r'^\d*$');
+    final patron = decimales > 0
+        ? RegExp('^[0-9]*[.,]?[0-9]{0,$decimales}\$')
+        : RegExp(r'^\d*$');
     if (!patron.hasMatch(newValue.text)) return oldValue;
     final numero = double.tryParse(newValue.text.replaceAll(',', '.'));
     if (numero != null && numero > maximo) return oldValue;
@@ -3513,7 +3999,8 @@ class _SelectorFotoState extends State<SelectorFoto> {
       if (archivo == null) return;
       final bytes = await archivo.readAsBytes();
       if (!fotoSirve(bytes)) {
-        if (mounted) aviso(context, 'Esa foto no sirve. Elige otra más liviana.');
+        if (mounted)
+          aviso(context, 'Esa foto no sirve. Elige otra más liviana.');
         return;
       }
       widget.onCambio(bytes);
@@ -3530,9 +4017,15 @@ class _SelectorFotoState extends State<SelectorFoto> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(widget.titulo, style: const TextStyle(fontWeight: FontWeight.w800)),
+        Text(
+          widget.titulo,
+          style: const TextStyle(fontWeight: FontWeight.w800),
+        ),
         const SizedBox(height: 4),
-        Text(widget.ayuda, style: TextStyle(color: CrediColors.muted, height: 1.35)),
+        Text(
+          widget.ayuda,
+          style: TextStyle(color: CrediColors.muted, height: 1.35),
+        ),
         const SizedBox(height: 8),
         if (widget.foto != null) ...[
           FotoGuardada(
@@ -3584,12 +4077,15 @@ class _ComprobantesPrestamo extends StatefulWidget {
 }
 
 class _ComprobantesPrestamoState extends State<_ComprobantesPrestamo> {
-  late Future<List<ComprobantePago>> _fotos = leerComprobantes(widget.prestamo.id);
+  late Future<List<ComprobantePago>> _fotos = leerComprobantes(
+    widget.prestamo.id,
+  );
 
   @override
   void didUpdateWidget(covariant _ComprobantesPrestamo oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.marca != widget.marca || oldWidget.prestamo.id != widget.prestamo.id) {
+    if (oldWidget.marca != widget.marca ||
+        oldWidget.prestamo.id != widget.prestamo.id) {
       _fotos = leerComprobantes(widget.prestamo.id);
     }
   }
@@ -3604,7 +4100,10 @@ class _ComprobantesPrestamoState extends State<_ComprobantesPrestamo> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Fotos del pago', style: TextStyle(fontWeight: FontWeight.w800)),
+            const Text(
+              'Fotos del pago',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
             const SizedBox(height: 8),
             ...fotos.map((foto) {
               Uint8List? bytes;
@@ -3614,24 +4113,30 @@ class _ComprobantesPrestamoState extends State<_ComprobantesPrestamo> {
                 bytes = null;
               }
               if (bytes == null) return const SizedBox.shrink();
-              final cuota = widget.prestamo.cuotas.where((c) => c.id != null && c.id == foto.cuotaId);
+              final cuota = widget.prestamo.cuotas.where(
+                (c) => c.id != null && c.id == foto.cuotaId,
+              );
               final titulo = foto.cuotaId == null || foto.cuotaId!.isEmpty
                   ? 'Cuando entregaste el préstamo'
                   : cuota.isEmpty
-                      ? 'Cobro'
-                      : 'Cobro de la cuota ${cuota.first.numero}';
+                  ? 'Cobro'
+                  : 'Cobro de la cuota ${cuota.first.numero}';
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Tarjeta(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(titulo, style: const TextStyle(fontWeight: FontWeight.w700)),
+                      Text(
+                        titulo,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
                       const SizedBox(height: 8),
                       FotoGuardada(
                         bytes: bytes,
                         titulo: titulo,
-                        nombreArchivo: foto.cuotaId == null || foto.cuotaId!.isEmpty
+                        nombreArchivo:
+                            foto.cuotaId == null || foto.cuotaId!.isEmpty
                             ? 'crediapp-entrega'
                             : 'crediapp-yape-${cuota.isEmpty ? 'cobro' : cuota.first.numero}',
                       ),
@@ -3656,7 +4161,9 @@ class NuevoPrestamoPage extends StatefulWidget {
 
 class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
   // Con un solo cliente se elige solo. Con varios, hay que elegir para no prestar al equivocado.
-  String? clienteId = store.clientes.length == 1 ? store.clientes.first.id : null;
+  String? clienteId = store.clientes.length == 1
+      ? store.clientes.first.id
+      : null;
   final monto = TextEditingController();
   final tasa = TextEditingController();
   final cuotas = TextEditingController();
@@ -3671,9 +4178,10 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
 
   // El error aparece mientras se escribe, o de golpe al tocar «Registrar».
   String? get _errCliente =>
-      _intento && (clienteId == null || !store.clientes.any((c) => c.id == clienteId))
-          ? 'Elige a qué cliente le prestas'
-          : null;
+      _intento &&
+          (clienteId == null || !store.clientes.any((c) => c.id == clienteId))
+      ? 'Elige a qué cliente le prestas'
+      : null;
 
   String? get _errMonto => (_intento || monto.text.isNotEmpty)
       ? errorMontoPrestamo(monto.text, _maximoNuevo)
@@ -3684,21 +4192,28 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
       : null;
 
   String? get _errCuotas => (_intento || cuotas.text.isNotEmpty)
-      ? errorCuotas(cuotas.text, frecuencia, adminStore.parametros.cuotasMaximas)
+      ? errorCuotas(
+          cuotas.text,
+          frecuencia,
+          adminStore.parametros.cuotasMaximas,
+        )
       : null;
 
   /// Si el cliente ya tiene dos préstamos vigentes no se le puede dar otro.
   String? get _errLimite {
     final id = clienteId;
     if (id == null || !store.clientes.any((c) => c.id == id)) return null;
-    return errorLimitePrestamos(store.prestamos, id);
+    final cliente = store.clientes.firstWhere((c) => c.id == id);
+    return errorVerificacionCliente(cliente.verificacion) ??
+        errorLimitePrestamos(store.prestamos, id);
   }
 
   /// Si ya tiene uno vigente, el nuevo será el segundo.
   bool get _seraSegundo {
     final id = clienteId;
     if (id == null || !store.clientes.any((c) => c.id == id)) return false;
-    return prestamosVigentesDe(store.prestamos, id).length == maximoPrestamosPorCliente - 1;
+    return prestamosVigentesDe(store.prestamos, id).length ==
+        maximoPrestamosPorCliente - 1;
   }
 
   bool get _clienteMoroso {
@@ -3752,7 +4267,8 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
 
   double get _maximoNuevo {
     final pedido = adminStore.parametros.montoMaximo;
-    if (pedido <= 0 || pedido > AppStore.maximoPorPrestamo) return AppStore.maximoPorPrestamo;
+    if (pedido <= 0 || pedido > AppStore.maximoPorPrestamo)
+      return AppStore.maximoPorPrestamo;
     return pedido;
   }
 
@@ -3768,7 +4284,11 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
           ? DateTime(hoy.year, hoy.month, hoy.day)
           : fechaEmision,
       firstDate: DateTime(hoy.year, hoy.month, hoy.day),
-      lastDate: DateTime(hoy.year, hoy.month, hoy.day).add(const Duration(days: 30)),
+      lastDate: DateTime(
+        hoy.year,
+        hoy.month,
+        hoy.day,
+      ).add(const Duration(days: 30)),
       helpText: 'Fecha de emisión (hoy hasta 30 días)',
     );
     if (elegida != null && mounted) {
@@ -3820,9 +4340,17 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
     final hoy = DateTime.now();
     final hoyFecha = DateTime(hoy.year, hoy.month, hoy.day);
     final limiteFecha = hoyFecha.add(const Duration(days: 30));
-    final fechaSeleccionada = DateTime(fechaEmision.year, fechaEmision.month, fechaEmision.day);
-    if (fechaSeleccionada.isBefore(hoyFecha) || fechaSeleccionada.isAfter(limiteFecha)) {
-      aviso(context, 'La fecha de emisión debe estar entre hoy y los próximos 30 días');
+    final fechaSeleccionada = DateTime(
+      fechaEmision.year,
+      fechaEmision.month,
+      fechaEmision.day,
+    );
+    if (fechaSeleccionada.isBefore(hoyFecha) ||
+        fechaSeleccionada.isAfter(limiteFecha)) {
+      aviso(
+        context,
+        'La fecha de emisión debe estar entre hoy y los próximos 30 días',
+      );
       return;
     }
 
@@ -3833,6 +4361,11 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
     }
 
     final cliente = store.clientes.firstWhere((c) => c.id == clienteId);
+    final sinVerificar = errorVerificacionCliente(cliente.verificacion);
+    if (sinVerificar != null) {
+      aviso(context, sinVerificar);
+      return;
+    }
     final limite = errorLimitePrestamos(store.prestamos, cliente.id);
     if (limite != null) {
       aviso(context, limite);
@@ -3853,7 +4386,8 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
     final confirmar = await confirmarOperacion(
       context,
       titulo: 'Confirmar préstamo',
-      mensaje: '${_seraSegundo ? '⚠ Atención: este será el SEGUNDO préstamo vigente de ${cliente.nombre} y el último que se le puede dar.\n\n' : ''}'
+      mensaje:
+          '${_seraSegundo ? '⚠ Atención: este será el SEGUNDO préstamo vigente de ${cliente.nombre} y el último que se le puede dar.\n\n' : ''}'
           'Vas a prestar ${soles(m)} a ${cliente.nombre}.\n'
           '$n cuotas ${frecuencia.toLowerCase()} de ${soles(letras.first.monto)}.\n'
           'Total a devolver ${soles(totalADevolver(letras))}. Emisión $_fechaTexto.',
@@ -3865,16 +4399,20 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
     String? prestamoId;
     try {
       final db = Supabase.instance.client;
-      final fila = await db.from('prestamos').insert({
-        'usuario_id': usuario.id,
-        'cliente_id': clienteId,
-        'fecha_emision': _fechaSql(fechaEmision),
-        'monto_prestado': m,
-        'tasa_interes': t,
-        'numero_cuotas': n,
-        'frecuencia_pago': frecuencia.toLowerCase(),
-        'estado_prestamo': 'activo',
-      }).select('id').single();
+      final fila = await db
+          .from('prestamos')
+          .insert({
+            'usuario_id': usuario.id,
+            'cliente_id': clienteId,
+            'fecha_emision': _fechaSql(fechaEmision),
+            'monto_prestado': m,
+            'tasa_interes': t,
+            'numero_cuotas': n,
+            'frecuencia_pago': frecuencia.toLowerCase(),
+            'estado_prestamo': 'activo',
+          })
+          .select('id')
+          .single();
       prestamoId = fila['id'] as String;
       String? numeroAsignado;
       try {
@@ -3923,14 +4461,23 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
           await guardarComprobante(prestamoId: prestamoId, bytes: foto);
         } catch (_) {
           if (mounted) {
-            aviso(context, 'El préstamo quedó guardado, pero la foto del pago no se pudo subir.');
+            aviso(
+              context,
+              'El préstamo quedó guardado, pero la foto del pago no se pudo subir.',
+            );
           }
         }
       }
       final p = store.registrarPrestamo(
-        clienteId: clienteId!, monto: m, tasa: t, nCuotas: n,
-        frecuencia: frecuencia, fecha: _fechaTexto,
-        id: prestamoId, codigo: numeroAsignado, cuotasGeneradas: cuotasLocales,
+        clienteId: clienteId!,
+        monto: m,
+        tasa: t,
+        nCuotas: n,
+        frecuencia: frecuencia,
+        fecha: _fechaTexto,
+        id: prestamoId,
+        codigo: numeroAsignado,
+        cuotasGeneradas: cuotasLocales,
       );
       if (!mounted) return;
       final firmarAhora = await showDialog<bool>(
@@ -3955,19 +4502,32 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
       );
       if (!mounted) return;
       final nav = Navigator.of(context);
-      nav.pushReplacement(MaterialPageRoute(builder: (_) => CronogramaPage(prestamo: p)));
+      nav.pushReplacement(
+        MaterialPageRoute(builder: (_) => CronogramaPage(prestamo: p)),
+      );
       if (firmarAhora == true) {
-        nav.push(MaterialPageRoute(builder: (_) => CompromisoPage(prestamo: p)));
+        nav.push(
+          MaterialPageRoute(builder: (_) => CompromisoPage(prestamo: p)),
+        );
       }
     } catch (e) {
       // Si falló el guardado de cuotas, se intenta revertir el préstamo para no dejarlo incompleto.
       if (prestamoId != null) {
         try {
-          await Supabase.instance.client.from('prestamos').delete().eq('id', prestamoId).eq('usuario_id', usuario.id);
+          await Supabase.instance.client
+              .from('prestamos')
+              .delete()
+              .eq('id', prestamoId)
+              .eq('usuario_id', usuario.id);
         } catch (_) {}
       }
       if (mounted) {
-        aviso(context, _mensajeSinConexion(e) ?? 'No se pudo guardar el préstamo. Inténtalo de nuevo.');
+        aviso(
+          context,
+          _mensajeSinConexion(e) ??
+              mensajeReglaServidor(e) ??
+              'No se pudo guardar el préstamo. Inténtalo de nuevo.',
+        );
       }
     } finally {
       if (mounted) setState(() => _guardando = false);
@@ -4005,11 +4565,21 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
             )
           else
             DropdownButtonFormField<String>(
+              isExpanded: true,
               value: clienteId,
               hint: const Text('Elige un cliente'),
               decoration: InputDecoration(errorText: _errCliente),
-              items: store.clientes.map((c) => DropdownMenuItem(value: c.id, child: Text(c.nombre))).toList(),
-              onChanged: _guardando ? null : (v) => setState(() => clienteId = v),
+              items: store.clientes
+                  .map(
+                    (c) => DropdownMenuItem(
+                      value: c.id,
+                      child: Text(c.nombre, overflow: TextOverflow.ellipsis),
+                    ),
+                  )
+                  .toList(),
+              onChanged: _guardando
+                  ? null
+                  : (v) => setState(() => clienteId = v),
             ),
           if (_errLimite != null)
             Container(
@@ -4026,7 +4596,10 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
                   Icon(Icons.block, color: CrediColors.rojo),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Text(_errLimite!, style: const TextStyle(height: 1.35)),
+                    child: Text(
+                      _errLimite!,
+                      style: const TextStyle(height: 1.35),
+                    ),
                   ),
                 ],
               ),
@@ -4084,7 +4657,8 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
             suffix: 'S/',
             hint: 'Ej. 1000',
             error: _errMonto,
-            ayuda: 'Hasta ${soles(_maximoNuevo)} por préstamo. Puedes crear otro después.',
+            ayuda:
+                'Hasta ${soles(_maximoNuevo)} por préstamo. Puedes crear otro después.',
             inputFormatters: [
               _LimiteNumericoFormatter(maximo: _maximoNuevo, decimales: 2),
             ],
@@ -4096,15 +4670,34 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
             suffix: '%',
             hint: 'Ej. 20',
             error: _errTasa,
-            ayuda: 'No es por semana. S/ 1,000 al 20 % devuelven S/ 1,200 en total. Máximo ${adminStore.parametros.tasaMaxima} %.',
-            inputFormatters: [_LimiteNumericoFormatter(maximo: adminStore.parametros.tasaMaxima, decimales: 2)],
+            ayuda:
+                'No es por semana. S/ 1,000 al 20 % devuelven S/ 1,200 en total. Máximo ${adminStore.parametros.tasaMaxima} %.',
+            inputFormatters: [
+              _LimiteNumericoFormatter(
+                maximo: adminStore.parametros.tasaMaxima,
+                decimales: 2,
+              ),
+            ],
           ),
-          const Text('Frecuencia de pago', style: TextStyle(fontWeight: FontWeight.w600)),
+          const Text(
+            'Frecuencia de pago',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
           const SizedBox(height: 8),
           DropdownButtonFormField<String>(
+            isExpanded: true,
             value: frecuencia,
-            items: const ['Diaria', 'Semanal', 'Quincenal', 'Mensual'].map((f) => DropdownMenuItem(value: f, child: Text(f))).toList(),
-            onChanged: _guardando ? null : (v) { if (v != null) setState(() => frecuencia = v); },
+            items: const [
+              'Diaria',
+              'Semanal',
+              'Quincenal',
+              'Mensual',
+            ].map((f) => DropdownMenuItem(value: f, child: Text(f))).toList(),
+            onChanged: _guardando
+                ? null
+                : (v) {
+                    if (v != null) setState(() => frecuencia = v);
+                  },
           ),
           const SizedBox(height: 14),
           Campo(
@@ -4113,10 +4706,19 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
             keyboard: TextInputType.number,
             hint: 'Ej. 4',
             error: _errCuotas,
-            ayuda: textoAyudaCuotas(frecuencia, adminStore.parametros.cuotasMaximas),
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(2)],
+            ayuda: textoAyudaCuotas(
+              frecuencia,
+              adminStore.parametros.cuotasMaximas,
+            ),
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(2),
+            ],
           ),
-          const Text('Fecha y hora de entrega', style: TextStyle(fontWeight: FontWeight.w600)),
+          const Text(
+            'Fecha y hora de entrega',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
           const SizedBox(height: 8),
           Row(
             children: [
@@ -4149,7 +4751,8 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
           const SizedBox(height: 16),
           SelectorFoto(
             titulo: 'Foto del pago (opcional)',
-            ayuda: 'Captura de Yape o foto de cuando entregaste el dinero. Si no la tienes, el préstamo igual se guarda.',
+            ayuda:
+                'Captura de Yape o foto de cuando entregaste el dinero. Si no la tienes, el préstamo igual se guarda.',
             foto: _foto,
             bloqueado: _guardando,
             onCambio: (bytes) => setState(() => _foto = bytes),
@@ -4165,9 +4768,11 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
             texto: _guardando
                 ? 'Guardando...'
                 : _clienteMoroso
-                    ? 'Primero cobra la cuota vencida'
-                    : 'Registrar préstamo',
-            onPressed: _guardando || store.clientes.isEmpty || _clienteMoroso ? null : _registrar,
+                ? 'Primero cobra la cuota vencida'
+                : 'Registrar préstamo',
+            onPressed: _guardando || store.clientes.isEmpty || _clienteMoroso
+                ? null
+                : _registrar,
           ),
         ],
       ),
@@ -4198,7 +4803,10 @@ class _ResumenFechas extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Fechas de pago', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+          const Text(
+            'Fechas de pago',
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+          ),
           const SizedBox(height: 4),
           Text(
             'Desde $fechaTexto. ${avisoPrimeraCuota(frecuencia)}',
@@ -4207,8 +4815,16 @@ class _ResumenFechas extends StatelessWidget {
           const SizedBox(height: 10),
           Row(
             children: [
-              const Expanded(child: Text('Total a devolver', style: TextStyle(fontWeight: FontWeight.w800))),
-              Text(soles(totalADevolver(letras)), style: const TextStyle(fontWeight: FontWeight.w800)),
+              const Expanded(
+                child: Text(
+                  'Total a devolver',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+              Text(
+                soles(totalADevolver(letras)),
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
             ],
           ),
           const SizedBox(height: 6),
@@ -4217,8 +4833,15 @@ class _ResumenFechas extends StatelessWidget {
               padding: const EdgeInsets.only(top: 6),
               child: Row(
                 children: [
-                  Expanded(child: Text('Letra ${letra.numero} · ${fechaLetra(letra.fecha)}')),
-                  Text(soles(letra.monto), style: const TextStyle(fontWeight: FontWeight.w800)),
+                  Expanded(
+                    child: Text(
+                      'Letra ${letra.numero} · ${fechaLetra(letra.fecha)}',
+                    ),
+                  ),
+                  Text(
+                    soles(letra.monto),
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
                 ],
               ),
             ),
@@ -4260,24 +4883,30 @@ class CronogramaPage extends StatelessWidget {
               const SizedBox(height: 12),
               _ComprobantesPrestamo(
                 prestamo: actual,
-                marca: actual.cuotas.fold<int>(0, (suma, c) => suma + (c.montoPagado * 100).round()),
+                marca: actual.cuotas.fold<int>(
+                  0,
+                  (suma, c) => suma + (c.montoPagado * 100).round(),
+                ),
               ),
               ...actual.cuotas.map((c) {
-                final pagada = c.saldoPendiente <= 0.001 || c.estado == EstadoCuota.pagada;
+                final pagada =
+                    c.saldoPendiente <= 0.001 || c.estado == EstadoCuota.pagada;
                 final vencida = !pagada && c.estado == EstadoCuota.vencida;
                 final parcial = !pagada && !vencida && c.montoPagado > 0;
                 final estado = pagada
                     ? 'PAGADA'
                     : vencida
-                        ? 'VENCIDA'
-                        : parcial ? 'ABONO PARCIAL' : 'PENDIENTE';
+                    ? 'VENCIDA'
+                    : parcial
+                    ? 'ABONO PARCIAL'
+                    : 'PENDIENTE';
                 final colorCuota = pagada
                     ? CrediColors.verdeSuave
                     : vencida
-                        ? CrediColors.rojoSuave
-                        : parcial
-                            ? CrediColors.ambarSuave
-                            : CrediColors.superficie;
+                    ? CrediColors.rojoSuave
+                    : parcial
+                    ? CrediColors.ambarSuave
+                    : CrediColors.superficie;
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Tarjeta(
@@ -4293,8 +4922,12 @@ class CronogramaPage extends StatelessWidget {
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            Text(soles(c.saldoPendiente),
-                                style: const TextStyle(fontWeight: FontWeight.w800)),
+                            Text(
+                              soles(c.saldoPendiente),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
                             ChipEstado(texto: estado),
                           ],
                         ),
@@ -4387,7 +5020,9 @@ class DetallePrestamoPage extends StatelessWidget {
               cuotaEnTurno(prestamo) != null) ...[
             const SizedBox(height: 12),
             Tarjeta(
-              franja: prestamo.estado == EstadoPrestamo.atrasado ? rojoAlerta : null,
+              franja: prestamo.estado == EstadoPrestamo.atrasado
+                  ? rojoAlerta
+                  : null,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -4503,7 +5138,8 @@ class _TacharPrestamoState extends State<_TacharPrestamo> {
     final ok = await confirmarOperacion(
       context,
       titulo: 'Tachar préstamo',
-      mensaje: 'Se tacha el préstamo de ${cliente.nombre} por ${soles(prestamo.monto)}. '
+      mensaje:
+          'Se tacha el préstamo de ${cliente.nombre} por ${soles(prestamo.monto)}. '
           'No tiene cobros anotados y pasará a Cancelados.',
       boton: 'Tachar',
     );
@@ -4539,7 +5175,10 @@ class _TacharPrestamoState extends State<_TacharPrestamo> {
       if (esFalloDeRed(e)) {
         await encolar(
           usuario.id,
-          AnotacionPendiente(tipo: 'tachado', datos: {'prestamoId': prestamo.id}),
+          AnotacionPendiente(
+            tipo: 'tachado',
+            datos: {'prestamoId': prestamo.id},
+          ),
         );
         tacharEnCuaderno(prestamo);
         await guardarCopia(usuario.id);
@@ -4547,7 +5186,10 @@ class _TacharPrestamoState extends State<_TacharPrestamo> {
         store.copiaLocal = true;
         store.notificarCambios();
         if (!mounted) return;
-        aviso(context, 'Quedó tachado en el cuaderno. Se sube cuando haya señal.');
+        aviso(
+          context,
+          'Quedó tachado en el cuaderno. Se sube cuando haya señal.',
+        );
         Navigator.pop(context);
         return;
       }
@@ -4642,7 +5284,8 @@ class _ElegirPrestamoPagoPageState extends State<ElegirPrestamoPagoPage> {
                 const EstadoVacio(
                   icono: Icons.search_off,
                   titulo: 'No encontré préstamos',
-                  detalle: 'Prueba con otro nombre o con el número del préstamo.',
+                  detalle:
+                      'Prueba con otro nombre o con el número del préstamo.',
                 ),
               ...lista.map((p) {
                 final c = store.clienteDe(p.clienteId);
@@ -4734,7 +5377,11 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
     final vence = parseFecha(cuota.fecha);
     if (vence == null) return cuota.estado == EstadoCuota.vencida;
     final dia = parseFecha(fecha.text) ?? DateTime.now();
-    final momento = momentoDelCobro(vence: vence, diaPago: dia, ahora: DateTime.now());
+    final momento = momentoDelCobro(
+      vence: vence,
+      diaPago: dia,
+      ahora: DateTime.now(),
+    );
     return recargoSugerido(vence, momento) > 0;
   }
 
@@ -4745,7 +5392,11 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
     var sugerido = 0.0;
     if (vence != null) {
       final dia = parseFecha(fecha.text) ?? DateTime.now();
-      final momento = momentoDelCobro(vence: vence, diaPago: dia, ahora: DateTime.now());
+      final momento = momentoDelCobro(
+        vence: vence,
+        diaPago: dia,
+        ahora: DateTime.now(),
+      );
       sugerido = recargoSugerido(vence, momento);
     }
     recargo.text = sugerido.toStringAsFixed(2);
@@ -4869,7 +5520,11 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
             turno == null
                 ? 'No hay cuotas pendientes.'
                 : 'Se anota en orden. Ahora toca la cuota $numeroTurno.',
-            style: TextStyle(color: CrediColors.muted, fontSize: 13, height: 1.35),
+            style: TextStyle(
+              color: CrediColors.muted,
+              fontSize: 13,
+              height: 1.35,
+            ),
           ),
           const SizedBox(height: 8),
           if (pendientes.isEmpty) const Text('No hay cuotas pendientes.'),
@@ -4882,10 +5537,10 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
                 color: sel
                     ? CrediColors.rosaSuave
                     : !enTurno
-                        ? CrediColors.superficieAlt
-                        : cuota.estado == EstadoCuota.vencida
-                            ? CrediColors.rojoSuave
-                            : CrediColors.superficie,
+                    ? CrediColors.superficieAlt
+                    : cuota.estado == EstadoCuota.vencida
+                    ? CrediColors.rojoSuave
+                    : CrediColors.superficie,
                 onTap: _guardando
                     ? null
                     : () {
@@ -4915,12 +5570,12 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
                             !enTurno
                                 ? 'DESPUÉS DE LA $numeroTurno'
                                 : cuota.estado == EstadoCuota.pagada
-                                    ? 'PAGADA'
-                                    : cuota.montoPagado > 0
-                                        ? 'ABONO PARCIAL'
-                                        : cuota.estado == EstadoCuota.vencida
-                                            ? 'VENCIDA'
-                                            : 'PENDIENTE',
+                                ? 'PAGADA'
+                                : cuota.montoPagado > 0
+                                ? 'ABONO PARCIAL'
+                                : cuota.estado == EstadoCuota.vencida
+                                ? 'VENCIDA'
+                                : 'PENDIENTE',
                             style: TextStyle(
                               fontSize: 12,
                               color: CrediColors.muted,
@@ -4945,7 +5600,9 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
             suffix: 'S/',
             locked: _guardando,
             error: _errMonto,
-            inputFormatters: [_LimiteNumericoFormatter(maximo: 10000000, decimales: 2)],
+            inputFormatters: [
+              _LimiteNumericoFormatter(maximo: 10000000, decimales: 2),
+            ],
             ayuda: seleccion == null
                 ? 'Elige una cuota'
                 : 'Falta ${soles(seleccion!.saldoPendiente + _extra)}. Puede ser un abono menor.',
@@ -4955,33 +5612,41 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
             controller: fecha,
             readOnly: true,
             locked: _guardando,
-            ayuda: 'Toca para cambiarla. No puede ser anterior al préstamo ni futura.',
-            onTap: _guardando ? null : () async {
-              final ahora = DateTime.now();
-              final inicial = DateTime.tryParse(
-                    fecha.text.split('/').length == 3
-                        ? fecha.text.split('/').reversed.join('-')
-                        : fecha.text,
-                  ) ?? ahora;
-              final desde = parseFecha(widget.prestamo.fecha);
-              final primero = desde == null
-                  ? DateTime(2020)
-                  : DateTime(desde.year, desde.month, desde.day);
-              final sugerida = inicial.isAfter(ahora) ? ahora : inicial;
-              final elegida = await showDatePicker(
-                context: context,
-                initialDate: sugerida.isBefore(primero) ? primero : sugerida,
-                firstDate: primero.isAfter(ahora) ? ahora : primero,
-                lastDate: ahora,
-                helpText: 'Selecciona la fecha del pago',
-                confirmText: 'Aceptar',
-              );
-              if (elegida != null) {
-                fecha.text = '${elegida.day.toString().padLeft(2, '0')}/${elegida.month.toString().padLeft(2, '0')}/${elegida.year}';
-                _aplicarRecargoSugerido();
-                setState(() {});
-              }
-            },
+            ayuda:
+                'Toca para cambiarla. No puede ser anterior al préstamo ni futura.',
+            onTap: _guardando
+                ? null
+                : () async {
+                    final ahora = DateTime.now();
+                    final inicial =
+                        DateTime.tryParse(
+                          fecha.text.split('/').length == 3
+                              ? fecha.text.split('/').reversed.join('-')
+                              : fecha.text,
+                        ) ??
+                        ahora;
+                    final desde = parseFecha(widget.prestamo.fecha);
+                    final primero = desde == null
+                        ? DateTime(2020)
+                        : DateTime(desde.year, desde.month, desde.day);
+                    final sugerida = inicial.isAfter(ahora) ? ahora : inicial;
+                    final elegida = await showDatePicker(
+                      context: context,
+                      initialDate: sugerida.isBefore(primero)
+                          ? primero
+                          : sugerida,
+                      firstDate: primero.isAfter(ahora) ? ahora : primero,
+                      lastDate: ahora,
+                      helpText: 'Selecciona la fecha del pago',
+                      confirmText: 'Aceptar',
+                    );
+                    if (elegida != null) {
+                      fecha.text =
+                          '${elegida.day.toString().padLeft(2, '0')}/${elegida.month.toString().padLeft(2, '0')}/${elegida.year}';
+                      _aplicarRecargoSugerido();
+                      setState(() {});
+                    }
+                  },
           ),
           const SizedBox(height: 8),
           if (_cuotaAtrasada)
@@ -4992,14 +5657,18 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
               suffix: 'S/',
               locked: _guardando,
               error: _errRecargo,
-              inputFormatters: [_LimiteNumericoFormatter(maximo: 10000000, decimales: 2)],
-              ayuda: 'Pagó tarde. Sugerido S/ 10 por semana de atraso. Puedes cambiarlo o dejarlo en 0.',
+              inputFormatters: [
+                _LimiteNumericoFormatter(maximo: 10000000, decimales: 2),
+              ],
+              ayuda:
+                  'Pagó tarde. Sugerido S/ 10 por semana de atraso. Puedes cambiarlo o dejarlo en 0.',
               onChanged: (_) => setState(_aplicarRecargoAlMonto),
             ),
           const SizedBox(height: 8),
           SelectorFoto(
             titulo: 'Foto del pago (opcional)',
-            ayuda: 'Captura de Yape o del voucher de esta cuota. Si no la tienes, el cobro igual se anota.',
+            ayuda:
+                'Captura de Yape o del voucher de esta cuota. Si no la tienes, el cobro igual se anota.',
             foto: _foto,
             bloqueado: _guardando,
             onCambio: (bytes) => setState(() => _foto = bytes),
@@ -5008,205 +5677,253 @@ class _RegistrarPagoPageState extends State<RegistrarPagoPage> {
           BotonVino(
             texto: 'Registrar pago',
             cargando: _guardando,
-            onPressed: !_montoCabe || _guardando ? null : () async {
-              final cuota = seleccion!;
-              final m = double.tryParse(monto.text.trim().replaceAll(',', '.'));
-              if (m == null || !m.isFinite || m <= 0) {
-                aviso(context, 'Ingresa un monto válido mayor que cero');
-                return;
-              }
-              if (cuota.id == null || cuota.id!.isEmpty) {
-                aviso(context, 'No se encontró el identificador de la cuota. Actualiza los datos e inténtalo de nuevo.');
-                return;
-              }
-              final turnoActual = cuotaEnTurno(p);
-              if (turnoActual == null || turnoActual.numero != cuota.numero) {
-                aviso(context, 'Primero anota la cuota ${turnoActual?.numero ?? 1}. Van en orden.');
-                return;
-              }
-              final extra = _cuotaAtrasada ? _recargoIngresado : 0.0;
-              if (m > cuota.saldoPendiente + extra + 0.001) {
-                aviso(context, 'El monto supera el saldo de la cuota más el recargo (${soles(cuota.saldoPendiente + extra)})');
-                return;
-              }
-              final fechaElegida = parseFecha(fecha.text);
-              final hoy = DateTime.now();
-              final hoyDia = DateTime(hoy.year, hoy.month, hoy.day);
-              if (fechaElegida == null || DateTime(fechaElegida.year, fechaElegida.month, fechaElegida.day).isAfter(hoyDia)) {
-                aviso(context, 'Ingresa una fecha válida que no sea futura');
-                return;
-              }
-              final montoPago = double.parse(m.toStringAsFixed(2));
-              final fechaSql = '${fechaElegida.year.toString().padLeft(4, '0')}-${fechaElegida.month.toString().padLeft(2, '0')}-${fechaElegida.day.toString().padLeft(2, '0')}';
-              final cliente = store.clienteDe(p.clienteId);
-              final confirmar = await confirmarOperacion(
-                context,
-                titulo: 'Confirmar pago',
-                mensaje: extra > 0
-                    ? 'Registrar ${soles(montoPago)} de ${cliente.nombre}, cuota ${cuota.numero}, con fecha ${fecha.text}. Incluye recargo de ${soles(extra)}.'
-                    : 'Registrar ${soles(montoPago)} de ${cliente.nombre}, cuota ${cuota.numero}, con fecha ${fecha.text}.',
-                boton: 'Guardar pago',
-              );
-              if (!confirmar || !mounted) return;
-              setState(() => _guardando = true);
-              var recargoAplicado = false;
-              try {
-                final usuario = Supabase.instance.client.auth.currentUser;
-                if (usuario != null) {
-                  await subirPendientes(usuario.id, _subirAnotacion);
-                }
-                final saldoReal = await _saldoRegistrado(cuota.id!);
-                if (!context.mounted) return;
-                if (saldoReal == null) {
-                  aviso(context, 'No se encontró la cuota para tu usuario. Actualiza el cronograma e inténtalo de nuevo.');
-                  await _cargarDatosUsuarioIniciales();
-                  return;
-                }
-                if (saldoReal <= 0.001) {
-                  store.aplicarAbono(cuota, cuota.saldoPendiente);
-                  aviso(context, 'Esta cuota ya está completamente pagada.');
-                  await _cargarDatosUsuarioIniciales();
-                  return;
-                }
-                final yaCargado = extra > 0 &&
-                    saldoReal + 0.001 >= cuota.saldoPendiente + extra;
-                final tope = yaCargado ? saldoReal : saldoReal + extra;
-                if (montoPago > tope + 0.001) {
-                  monto.text = tope.toStringAsFixed(2);
-                  aviso(context, 'El monto supera el saldo pendiente (${soles(tope)})');
-                  return;
-                }
-                if (extra > 0 && !yaCargado) {
-                  await Supabase.instance.client.rpc('sumar_recargo_cuota', params: {
-                    'p_cuota_id': cuota.id,
-                    'p_recargo': extra,
-                  });
-                  recargoAplicado = true;
-                  cuota.monto = double.parse((cuota.monto + extra).toStringAsFixed(2));
-                } else if (yaCargado) {
-                  recargoAplicado = true;
-                  cuota.monto = double.parse((cuota.montoPagado + saldoReal).toStringAsFixed(2));
-                }
-                await Supabase.instance.client.rpc('registrar_pago_cuota', params: {
-                  'p_cuota_id': cuota.id,
-                  'p_monto': montoPago,
-                  'p_fecha_pago': fechaSql,
-                  'p_metodo_pago': 'efectivo',
-                  'p_tipo_movimiento': 'abono',
-                });
-                final foto = _foto;
-                var fotoSubio = foto == null;
-                if (foto != null && p.id.isNotEmpty) {
-                  try {
-                    await guardarComprobante(
-                      prestamoId: p.id,
-                      cuotaId: cuota.id,
-                      bytes: foto,
+            onPressed: !_montoCabe || _guardando
+                ? null
+                : () async {
+                    final cuota = seleccion!;
+                    final m = double.tryParse(
+                      monto.text.trim().replaceAll(',', '.'),
                     );
-                    fotoSubio = true;
-                  } catch (_) {
-                    fotoSubio = false;
-                  }
-                }
-                store.aplicarAbono(cuota, montoPago);
-                final saldoRestante = p.saldo;
-                final reciboCliente = cliente;
-                final textoRecibo = mensajeRecibo(
-                  cliente: reciboCliente.nombre,
-                  prestamista: nombreDelPrestamista(),
-                  codigo: p.codigo,
-                  cuotaNumero: cuota.numero,
-                  monto: montoPago,
-                  fecha: fecha.text.trim(),
-                  saldoPrestamo: saldoRestante,
-                );
-                await _cargarDatosUsuarioIniciales();
-                if (!context.mounted) return;
-                final messenger = ScaffoldMessenger.of(context);
-                messenger.showSnackBar(
-                  SnackBar(
-                    duration: const Duration(seconds: 10),
-                    content: Text(
-                      fotoSubio
-                          ? 'Pago guardado correctamente'
-                          : 'El pago quedó guardado, pero la foto no se pudo subir.',
-                    ),
-                    action: SnackBarAction(
-                      label: 'Enviar recibo',
-                      onPressed: () => abrirWhatsappCon(messenger, reciboCliente.telefono, textoRecibo),
-                    ),
-                  ),
-                );
-                Navigator.pop(context, true);
-              } on AuthException {
-                if (!context.mounted) return;
-                aviso(context, 'La sesión expiró. Vuelve a iniciar sesión e inténtalo de nuevo.');
-              } catch (e) {
-                if (!context.mounted) return;
-                final usuario = Supabase.instance.client.auth.currentUser;
-                if (esFalloDeRed(e) && usuario != null) {
-                  if (!recargoAplicado && extra > 0) {
-                    cuota.monto = double.parse((cuota.monto + extra).toStringAsFixed(2));
-                    await encolar(
-                      usuario.id,
-                      AnotacionPendiente(
-                        tipo: 'recargo',
-                        datos: {
-                          'cuotaId': cuota.id,
-                          'recargo': extra,
+                    if (m == null || !m.isFinite || m <= 0) {
+                      aviso(context, 'Ingresa un monto válido mayor que cero');
+                      return;
+                    }
+                    if (cuota.id == null || cuota.id!.isEmpty) {
+                      aviso(
+                        context,
+                        'No se encontró el identificador de la cuota. Actualiza los datos e inténtalo de nuevo.',
+                      );
+                      return;
+                    }
+                    final turnoActual = cuotaEnTurno(p);
+                    if (turnoActual == null ||
+                        turnoActual.numero != cuota.numero) {
+                      aviso(
+                        context,
+                        'Primero anota la cuota ${turnoActual?.numero ?? 1}. Van en orden.',
+                      );
+                      return;
+                    }
+                    final extra = _cuotaAtrasada ? _recargoIngresado : 0.0;
+                    if (m > cuota.saldoPendiente + extra + 0.001) {
+                      aviso(
+                        context,
+                        'El monto supera el saldo de la cuota más el recargo (${soles(cuota.saldoPendiente + extra)})',
+                      );
+                      return;
+                    }
+                    final fechaElegida = parseFecha(fecha.text);
+                    final hoy = DateTime.now();
+                    final hoyDia = DateTime(hoy.year, hoy.month, hoy.day);
+                    if (fechaElegida == null ||
+                        DateTime(
+                          fechaElegida.year,
+                          fechaElegida.month,
+                          fechaElegida.day,
+                        ).isAfter(hoyDia)) {
+                      aviso(
+                        context,
+                        'Ingresa una fecha válida que no sea futura',
+                      );
+                      return;
+                    }
+                    final montoPago = double.parse(m.toStringAsFixed(2));
+                    final fechaSql =
+                        '${fechaElegida.year.toString().padLeft(4, '0')}-${fechaElegida.month.toString().padLeft(2, '0')}-${fechaElegida.day.toString().padLeft(2, '0')}';
+                    final cliente = store.clienteDe(p.clienteId);
+                    final confirmar = await confirmarOperacion(
+                      context,
+                      titulo: 'Confirmar pago',
+                      mensaje: extra > 0
+                          ? 'Registrar ${soles(montoPago)} de ${cliente.nombre}, cuota ${cuota.numero}, con fecha ${fecha.text}. Incluye recargo de ${soles(extra)}.'
+                          : 'Registrar ${soles(montoPago)} de ${cliente.nombre}, cuota ${cuota.numero}, con fecha ${fecha.text}.',
+                      boton: 'Guardar pago',
+                    );
+                    if (!confirmar || !mounted) return;
+                    setState(() => _guardando = true);
+                    var recargoAplicado = false;
+                    try {
+                      final usuario = Supabase.instance.client.auth.currentUser;
+                      if (usuario != null) {
+                        await subirPendientes(usuario.id, _subirAnotacion);
+                      }
+                      final saldoReal = await _saldoRegistrado(cuota.id!);
+                      if (!context.mounted) return;
+                      if (saldoReal == null) {
+                        aviso(
+                          context,
+                          'No se encontró la cuota para tu usuario. Actualiza el cronograma e inténtalo de nuevo.',
+                        );
+                        await _cargarDatosUsuarioIniciales();
+                        return;
+                      }
+                      if (saldoReal <= 0.001) {
+                        store.aplicarAbono(cuota, cuota.saldoPendiente);
+                        aviso(
+                          context,
+                          'Esta cuota ya está completamente pagada.',
+                        );
+                        await _cargarDatosUsuarioIniciales();
+                        return;
+                      }
+                      final yaCargado =
+                          extra > 0 &&
+                          saldoReal + 0.001 >= cuota.saldoPendiente + extra;
+                      final tope = yaCargado ? saldoReal : saldoReal + extra;
+                      if (montoPago > tope + 0.001) {
+                        monto.text = tope.toStringAsFixed(2);
+                        aviso(
+                          context,
+                          'El monto supera el saldo pendiente (${soles(tope)})',
+                        );
+                        return;
+                      }
+                      if (extra > 0 && !yaCargado) {
+                        await Supabase.instance.client.rpc(
+                          'sumar_recargo_cuota',
+                          params: {'p_cuota_id': cuota.id, 'p_recargo': extra},
+                        );
+                        recargoAplicado = true;
+                        cuota.monto = double.parse(
+                          (cuota.monto + extra).toStringAsFixed(2),
+                        );
+                      } else if (yaCargado) {
+                        recargoAplicado = true;
+                        cuota.monto = double.parse(
+                          (cuota.montoPagado + saldoReal).toStringAsFixed(2),
+                        );
+                      }
+                      await Supabase.instance.client.rpc(
+                        'registrar_pago_cuota',
+                        params: {
+                          'p_cuota_id': cuota.id,
+                          'p_monto': montoPago,
+                          'p_fecha_pago': fechaSql,
+                          'p_metodo_pago': 'efectivo',
+                          'p_tipo_movimiento': 'abono',
                         },
-                      ),
-                    );
-                  }
-                  await encolar(
-                    usuario.id,
-                    AnotacionPendiente(
-                      tipo: 'cobro',
-                      datos: {
-                        'cuotaId': cuota.id,
-                        'monto': montoPago,
-                        'fecha': fechaSql,
-                      },
-                    ),
-                  );
-                  final foto = _foto;
-                  if (foto != null && p.id.isNotEmpty) {
-                    await encolar(
-                      usuario.id,
-                      AnotacionPendiente(
-                        tipo: 'comprobante',
-                        datos: {
-                          'prestamoId': p.id,
-                          'cuotaId': cuota.id,
-                          'foto': base64Encode(foto),
-                        },
-                      ),
-                    );
-                  }
-                  anotarCobroEnCuaderno(
-                    prestamo: p,
-                    cuota: cuota,
-                    monto: montoPago,
-                    fechaTexto: fecha.text,
-                  );
-                  await guardarCopia(usuario.id);
-                  store.anotacionesPorSubir = await contarPendientes(usuario.id);
-                  store.notificarCambios();
-                  if (!context.mounted) return;
-                  aviso(
-                    context,
-                    _foto == null
-                        ? 'Quedó anotado en el cuaderno. Se sube cuando haya señal.'
-                        : 'Quedó anotado en el cuaderno. La foto se sube cuando haya señal.',
-                  );
-                  Navigator.pop(context, true);
-                  return;
-                }
-                aviso(context, _mensajeErrorPago(e));
-              } finally {
-                if (mounted) setState(() => _guardando = false);
-              }
-            },
+                      );
+                      final foto = _foto;
+                      var fotoSubio = foto == null;
+                      if (foto != null && p.id.isNotEmpty) {
+                        try {
+                          await guardarComprobante(
+                            prestamoId: p.id,
+                            cuotaId: cuota.id,
+                            bytes: foto,
+                          );
+                          fotoSubio = true;
+                        } catch (_) {
+                          fotoSubio = false;
+                        }
+                      }
+                      store.aplicarAbono(cuota, montoPago);
+                      final saldoRestante = p.saldo;
+                      final reciboCliente = cliente;
+                      final textoRecibo = mensajeRecibo(
+                        cliente: reciboCliente.nombre,
+                        prestamista: nombreDelPrestamista(),
+                        codigo: p.codigo,
+                        cuotaNumero: cuota.numero,
+                        monto: montoPago,
+                        fecha: fecha.text.trim(),
+                        saldoPrestamo: saldoRestante,
+                      );
+                      await _cargarDatosUsuarioIniciales();
+                      if (!context.mounted) return;
+                      final messenger = ScaffoldMessenger.of(context);
+                      messenger.showSnackBar(
+                        SnackBar(
+                          duration: const Duration(seconds: 10),
+                          content: Text(
+                            fotoSubio
+                                ? 'Pago guardado correctamente'
+                                : 'El pago quedó guardado, pero la foto no se pudo subir.',
+                          ),
+                          action: SnackBarAction(
+                            label: 'Enviar recibo',
+                            onPressed: () => abrirWhatsappCon(
+                              messenger,
+                              reciboCliente.telefono,
+                              textoRecibo,
+                            ),
+                          ),
+                        ),
+                      );
+                      Navigator.pop(context, true);
+                    } on AuthException {
+                      if (!context.mounted) return;
+                      aviso(
+                        context,
+                        'La sesión expiró. Vuelve a iniciar sesión e inténtalo de nuevo.',
+                      );
+                    } catch (e) {
+                      if (!context.mounted) return;
+                      final usuario = Supabase.instance.client.auth.currentUser;
+                      if (esFalloDeRed(e) && usuario != null) {
+                        if (!recargoAplicado && extra > 0) {
+                          cuota.monto = double.parse(
+                            (cuota.monto + extra).toStringAsFixed(2),
+                          );
+                          await encolar(
+                            usuario.id,
+                            AnotacionPendiente(
+                              tipo: 'recargo',
+                              datos: {'cuotaId': cuota.id, 'recargo': extra},
+                            ),
+                          );
+                        }
+                        await encolar(
+                          usuario.id,
+                          AnotacionPendiente(
+                            tipo: 'cobro',
+                            datos: {
+                              'cuotaId': cuota.id,
+                              'monto': montoPago,
+                              'fecha': fechaSql,
+                            },
+                          ),
+                        );
+                        final foto = _foto;
+                        if (foto != null && p.id.isNotEmpty) {
+                          await encolar(
+                            usuario.id,
+                            AnotacionPendiente(
+                              tipo: 'comprobante',
+                              datos: {
+                                'prestamoId': p.id,
+                                'cuotaId': cuota.id,
+                                'foto': base64Encode(foto),
+                              },
+                            ),
+                          );
+                        }
+                        anotarCobroEnCuaderno(
+                          prestamo: p,
+                          cuota: cuota,
+                          monto: montoPago,
+                          fechaTexto: fecha.text,
+                        );
+                        await guardarCopia(usuario.id);
+                        store.anotacionesPorSubir = await contarPendientes(
+                          usuario.id,
+                        );
+                        store.notificarCambios();
+                        if (!context.mounted) return;
+                        aviso(
+                          context,
+                          _foto == null
+                              ? 'Quedó anotado en el cuaderno. Se sube cuando haya señal.'
+                              : 'Quedó anotado en el cuaderno. La foto se sube cuando haya señal.',
+                        );
+                        Navigator.pop(context, true);
+                        return;
+                      }
+                      aviso(context, _mensajeErrorPago(e));
+                    } finally {
+                      if (mounted) setState(() => _guardando = false);
+                    }
+                  },
           ),
         ],
       ),
@@ -5221,7 +5938,9 @@ class HistorialPagosPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final movimientos = store.pagos.where((p) => p.prestamoId == prestamo.id).toList();
+    final movimientos = store.pagos
+        .where((p) => p.prestamoId == prestamo.id)
+        .toList();
     final cliente = store.clienteDe(prestamo.clienteId).nombre;
     return Scaffold(
       appBar: barra('Historial de pagos'),
@@ -5235,9 +5954,13 @@ class HistorialPagosPage extends StatelessWidget {
           const SizedBox(height: 10),
           _ComprobantesPrestamo(
             prestamo: prestamo,
-            marca: prestamo.cuotas.fold<int>(0, (suma, c) => suma + (c.montoPagado * 100).round()),
+            marca: prestamo.cuotas.fold<int>(
+              0,
+              (suma, c) => suma + (c.montoPagado * 100).round(),
+            ),
           ),
-          if (movimientos.isEmpty) const Text('Aún no hay pagos en este préstamo.'),
+          if (movimientos.isEmpty)
+            const Text('Aún no hay pagos en este préstamo.'),
           ...movimientos.map(
             (pago) => Padding(
               padding: const EdgeInsets.only(bottom: 8),
@@ -5355,15 +6078,16 @@ class _CuotasPageState extends State<CuotasPage> {
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
-                  children: ['Todas', 'Diaria', 'Semanal', 'Quincenal', 'Mensual']
-                      .map(
-                        (f) => FiltroChip(
-                          texto: f,
-                          activo: frecuencia == f,
-                          onTap: () => setState(() => frecuencia = f),
-                        ),
-                      )
-                      .toList(),
+                  children:
+                      ['Todas', 'Diaria', 'Semanal', 'Quincenal', 'Mensual']
+                          .map(
+                            (f) => FiltroChip(
+                              texto: f,
+                              activo: frecuencia == f,
+                              onTap: () => setState(() => frecuencia = f),
+                            ),
+                          )
+                          .toList(),
                 ),
               ),
               const SizedBox(height: 8),
@@ -5379,7 +6103,8 @@ class _CuotasPageState extends State<CuotasPage> {
                 const EstadoVacio(
                   icono: Icons.event_available_outlined,
                   titulo: 'Sin cuotas para este filtro',
-                  detalle: 'No hay cuotas por cobrar con lo que elegiste. Prueba con «Todas».',
+                  detalle:
+                      'No hay cuotas por cobrar con lo que elegiste. Prueba con «Todas».',
                 ),
               ...items.map((e) {
                 final cliente = store.clienteDe(e.key.clienteId);
@@ -5436,7 +6161,11 @@ class _CuotasPageState extends State<CuotasPage> {
                           ],
                         ),
                         const SizedBox(height: 10),
-                        AccionesContacto(cliente: cliente, prestamo: e.key, cuota: e.value),
+                        AccionesContacto(
+                          cliente: cliente,
+                          prestamo: e.key,
+                          cuota: e.value,
+                        ),
                       ],
                     ),
                   ),
@@ -5564,7 +6293,8 @@ class _AvisosPageState extends State<AvisosPage> {
             const EstadoVacio(
               icono: Icons.notifications_none,
               titulo: 'No hay avisos por ahora',
-              detalle: 'Aquí aparecerán los pagos anotados y las cuotas que se acercan.',
+              detalle:
+                  'Aquí aparecerán los pagos anotados y las cuotas que se acercan.',
             ),
           ...lista.map(
             (a) => Padding(
@@ -5598,11 +6328,7 @@ class _AvisosPageState extends State<AvisosPage> {
                       ),
                     ),
                     if (!a.leido)
-                      Icon(
-                        Icons.circle,
-                        size: 10,
-                        color: CrediColors.vino,
-                      ),
+                      Icon(Icons.circle, size: 10, color: CrediColors.vino),
                   ],
                 ),
               ),
@@ -5739,7 +6465,8 @@ class _RecordatoriosPageState extends State<RecordatoriosPage> {
                 const EstadoVacio(
                   icono: Icons.alarm_add_outlined,
                   titulo: 'Sin recordatorios',
-                  detalle: 'Programa uno y el teléfono te avisa a la hora que elijas, aunque la app esté cerrada.',
+                  detalle:
+                      'Programa uno y el teléfono te avisa a la hora que elijas, aunque la app esté cerrada.',
                 ),
               ...lista.map(
                 (r) => Padding(
@@ -5749,29 +6476,39 @@ class _RecordatoriosPageState extends State<RecordatoriosPage> {
                       children: [
                         IconButton(
                           onPressed: () async {
-                            final usuario = Supabase.instance.client.auth.currentUser;
+                            final usuario =
+                                Supabase.instance.client.auth.currentUser;
                             if (usuario == null || r.id == null) {
-                              aviso(context, 'No se pudo identificar el recordatorio');
+                              aviso(
+                                context,
+                                'No se pudo identificar el recordatorio',
+                              );
                               return;
                             }
-                            final nuevoEstado = r.cumplido ? 'pendiente' : 'cumplido';
+                            final nuevoEstado = r.cumplido
+                                ? 'pendiente'
+                                : 'cumplido';
                             try {
-  final estadoGuardar =
-      nuevoEstado == 'cumplido' || nuevoEstado == 'completado'
-          ? 'completado'
-          : nuevoEstado;
+                              final estadoGuardar =
+                                  nuevoEstado == 'cumplido' ||
+                                      nuevoEstado == 'completado'
+                                  ? 'completado'
+                                  : nuevoEstado;
 
-  await Supabase.instance.client
-      .from('recordatorios')
-      .update({'estado': estadoGuardar})
-      .eq('id', r.id!)
-      .eq('usuario_id', usuario.id);
+                              await Supabase.instance.client
+                                  .from('recordatorios')
+                                  .update({'estado': estadoGuardar})
+                                  .eq('id', r.id!)
+                                  .eq('usuario_id', usuario.id);
 
-  store.alternarCumplido(r);
-  await _refrescarAvisosTelefono();
-} catch (e) {
-  aviso(context, 'No se pudo actualizar el recordatorio: $e');
-}
+                              store.alternarCumplido(r);
+                              await _refrescarAvisosTelefono();
+                            } catch (e) {
+                              aviso(
+                                context,
+                                'No se pudo actualizar el recordatorio: $e',
+                              );
+                            }
                           },
                           icon: Icon(
                             r.cumplido
@@ -5797,9 +6534,7 @@ class _RecordatoriosPageState extends State<RecordatoriosPage> {
                               ),
                               Text(
                                 r.motivo,
-                                style: TextStyle(
-                                  color: CrediColors.muted,
-                                ),
+                                style: TextStyle(color: CrediColors.muted),
                               ),
                               Text(
                                 '${r.fecha} · ${r.hora}',
@@ -5814,10 +6549,14 @@ class _RecordatoriosPageState extends State<RecordatoriosPage> {
                             onPressed: () => Navigator.push(
                               context,
                               MaterialPageRoute(
-                                builder: (_) => NuevoRecordatorioPage(editar: r),
+                                builder: (_) =>
+                                    NuevoRecordatorioPage(editar: r),
                               ),
                             ),
-                            icon: Icon(Icons.edit_calendar_outlined, color: CrediColors.vino),
+                            icon: Icon(
+                              Icons.edit_calendar_outlined,
+                              color: CrediColors.vino,
+                            ),
                           ),
                         IconButton(
                           onPressed: () async {
@@ -5842,7 +6581,7 @@ class _RecordatoriosPageState extends State<RecordatoriosPage> {
   }
 }
 
-/// Hora del aviso diario y botón para probar cómo llega una notificación.
+/// Hora del aviso diario.
 class _AjustesAvisos extends StatefulWidget {
   const _AjustesAvisos();
 
@@ -5874,17 +6613,9 @@ class _AjustesAvisosState extends State<_AjustesAvisos> {
     setState(() => _hora = nueva);
     await _refrescarAvisosTelefono();
     if (!mounted) return;
-    aviso(context, 'Listo. El aviso diario sale a las ${horaEnTexto(t.hour, t.minute)}.');
-  }
-
-  Future<void> _probar() async {
-    final ok = await probarAvisoEn(const Duration(seconds: 5));
-    if (!mounted) return;
     aviso(
       context,
-      ok
-          ? 'Sale en 5 segundos. Puedes cerrar la app o bloquear el teléfono.'
-          : 'No se pudo programar la prueba. Revisa que las notificaciones estén permitidas.',
+      'Listo. El aviso diario sale a las ${horaEnTexto(t.hour, t.minute)}.',
     );
   }
 
@@ -5896,16 +6627,22 @@ class _AjustesAvisosState extends State<_AjustesAvisos> {
         children: [
           Row(
             children: [
-              Icon(Icons.notifications_active_outlined, color: CrediColors.vino),
+              Icon(
+                Icons.notifications_active_outlined,
+                color: CrediColors.vino,
+              ),
               const SizedBox(width: 10),
               const Expanded(
-                child: Text('Avisos en tu teléfono', style: TextStyle(fontWeight: FontWeight.w800)),
+                child: Text(
+                  'Avisos en tu teléfono',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
               ),
             ],
           ),
           const SizedBox(height: 8),
           Text(
-            'Cada cuota te avisa en el momento exacto en que vence. Además recibes un resumen diario de las cuotas por anotar.',
+            'Cada cuota te avisa en el momento exacto en que vence y recibes un resumen diario. Para más avisos, toca el + y elige tú el día y la hora.',
             style: TextStyle(color: CrediColors.muted, height: 1.35),
           ),
           const SizedBox(height: 10),
@@ -5924,11 +6661,6 @@ class _AjustesAvisosState extends State<_AjustesAvisos> {
               ),
             ],
           ),
-          OutlinedButton.icon(
-            onPressed: _probar,
-            icon: const Icon(Icons.send_outlined, size: 18),
-            label: const Text('Probar una notificación (10 s)'),
-          ),
         ],
       ),
     );
@@ -5946,19 +6678,26 @@ class NuevoRecordatorioPage extends StatefulWidget {
 }
 
 class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
-  String? prestamoId = store.prestamos.length == 1 ? store.prestamos.first.id : null;
+  String? prestamoId = store.prestamos.length == 1
+      ? store.prestamos.first.id
+      : null;
+
+  /// Cuota a la que se refiere el aviso. 0 = ninguna en particular.
+  int cuotaNumero = 0;
   String motivo = 'Cuota próxima a vencer';
   final fecha = TextEditingController();
   final hora = TextEditingController(text: horaEnTexto(8, 0));
   TimeOfDay _hora = const TimeOfDay(hour: 8, minute: 0);
   bool _guardando = false;
+  int _creados = 0;
+  String? _ultimoGuardado;
 
   @override
   void initState() {
     super.initState();
     final previo = widget.editar;
     if (previo == null) {
-      _usarMananaDelPrestamo();
+      _elegirPrestamo(prestamoId);
       return;
     }
     prestamoId = previo.prestamoId;
@@ -5971,18 +6710,65 @@ class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
     }
   }
 
-  void _usarMananaDelPrestamo() {
+  Prestamo? get _prestamo {
     final coincidencias = store.prestamos.where((p) => p.id == prestamoId);
-    final cuota = coincidencias.isEmpty ? null : cuotaEnTurno(coincidencias.first);
-    final vence = cuota == null ? null : parseFecha(cuota.fecha);
+    return coincidencias.isEmpty ? null : coincidencias.first;
+  }
+
+  List<Cuota> get _cuotasPendientes {
+    final p = _prestamo;
+    if (p == null) return const [];
+    return p.cuotas.where((c) => c.saldoPendiente > 0.001).toList()
+      ..sort((a, b) => a.numero.compareTo(b.numero));
+  }
+
+  Cuota? get _cuota {
+    if (cuotaNumero == 0) return null;
+    for (final c in _cuotasPendientes) {
+      if (c.numero == cuotaNumero) return c;
+    }
+    return null;
+  }
+
+  DateTime? get _vence {
+    final c = _cuota;
+    return c == null ? null : parseFecha(c.fecha);
+  }
+
+  /// Propuesta inicial: las 8:00 del día de la cuota. Si ya pasó, dentro de una hora.
+  DateTime _momentoInicial() {
     final ahora = DateTime.now();
     final hoy = DateTime(ahora.year, ahora.month, ahora.day);
-    final dia = vence == null || DateTime(vence.year, vence.month, vence.day).isBefore(hoy)
+    final vence = _vence;
+    final dia =
+        vence == null ||
+            DateTime(vence.year, vence.month, vence.day).isBefore(hoy)
         ? ahora
         : vence;
-    fecha.text = fechaTexto(dia);
-    _hora = const TimeOfDay(hour: 8, minute: 0);
-    hora.text = horaEnTexto(8, 0);
+    final candidato = DateTime(dia.year, dia.month, dia.day, 8);
+    if (candidato.isAfter(ahora)) return candidato;
+    final luego = ahora.add(const Duration(hours: 1));
+    return DateTime(
+      luego.year,
+      luego.month,
+      luego.day,
+      luego.hour,
+      luego.minute,
+    );
+  }
+
+  void _poner(DateTime momento) {
+    fecha.text = fechaTexto(momento);
+    _hora = TimeOfDay(hour: momento.hour, minute: momento.minute);
+    hora.text = horaEnTexto(momento.hour, momento.minute);
+  }
+
+  void _elegirPrestamo(String? id) {
+    prestamoId = id;
+    final p = _prestamo;
+    final turno = p == null ? null : cuotaEnTurno(p);
+    cuotaNumero = turno?.numero ?? 0;
+    _poner(_momentoInicial());
   }
 
   DateTime? get _momento => momentoRecordatorio(fecha.text, hora.text);
@@ -5997,11 +6783,118 @@ class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
     super.dispose();
   }
 
+  Future<void> _guardar({required bool otro}) async {
+    if (!adminStore.parametros.recordatoriosAutomaticos) {
+      aviso(context, 'El administrador desactivó los recordatorios.');
+      return;
+    }
+    final usuario = Supabase.instance.client.auth.currentUser;
+    if (usuario == null) {
+      aviso(context, 'Inicia sesión para guardar el recordatorio');
+      return;
+    }
+    final p = _prestamo;
+    if (p == null) {
+      aviso(context, 'Elige primero el préstamo del recordatorio.');
+      return;
+    }
+    final fechaHora = _momento;
+    final problema = errorMomentoAviso(fechaHora, DateTime.now());
+    if (problema != null || fechaHora == null) {
+      aviso(context, problema ?? 'Elige la fecha y la hora');
+      return;
+    }
+    final clave = '${p.id}|$cuotaNumero|${fechaHora.toIso8601String()}';
+    if (widget.editar == null && clave == _ultimoGuardado) {
+      aviso(context, 'Ya programaste un aviso para esa hora. Elige otra.');
+      return;
+    }
+    final cuota = _cuota;
+    final nombre = store
+        .clienteDe(p.clienteId)
+        .nombre
+        .split(' ')
+        .take(2)
+        .join(' ');
+    final titulo =
+        '$nombre · #${p.codigo}${cuota == null ? '' : ' · cuota ${cuota.numero}'}';
+    setState(() => _guardando = true);
+    try {
+      final previo = widget.editar;
+      final datos = {
+        'cliente_id': p.clienteId,
+        'prestamo_id': p.id,
+        'titulo': titulo,
+        'descripcion': motivo,
+        'fecha_recordatorio': fechaHora.toIso8601String(),
+        'estado': 'pendiente',
+      };
+      String idGuardado;
+      if (previo != null && previo.id != null) {
+        await Supabase.instance.client
+            .from('recordatorios')
+            .update(datos)
+            .eq('id', previo.id!)
+            .eq('usuario_id', usuario.id);
+        idGuardado = previo.id!;
+      } else {
+        final guardado = await Supabase.instance.client
+            .from('recordatorios')
+            .insert({'usuario_id': usuario.id, ...datos})
+            .select('id')
+            .single();
+        idGuardado = guardado['id'].toString();
+      }
+      final nuevo = Recordatorio(
+        id: idGuardado,
+        prestamoId: p.id,
+        titulo: titulo,
+        motivo: motivo,
+        fecha: fecha.text.trim(),
+        hora: hora.text.trim(),
+      );
+      if (previo != null) {
+        store.reemplazarRecordatorio(previo, nuevo);
+      } else {
+        store.agregarRecordatorio(nuevo);
+      }
+      await _refrescarAvisosTelefono();
+      if (!mounted) return;
+      final cuando = '${fecha.text.trim()} a las ${hora.text.trim()}';
+      if (otro && previo == null) {
+        setState(() {
+          _creados++;
+          _ultimoGuardado = clave;
+          _poner(_momentoInicial());
+        });
+        aviso(
+          context,
+          _creados == 1
+              ? 'Listo, quedó para el $cuando. Elige otro momento para agregar más.'
+              : 'Listo, ya van $_creados avisos. Elige otro momento para agregar más.',
+        );
+        return;
+      }
+      aviso(context, 'Listo. El aviso sale en el teléfono el $cuando.');
+      Navigator.pop(context);
+    } catch (_) {
+      if (!mounted) return;
+      aviso(
+        context,
+        'No se pudo guardar el recordatorio. Revisa tu internet e inténtalo de nuevo.',
+      );
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (store.prestamos.isEmpty) {
       return Scaffold(
-        appBar: barra(widget.editar == null ? 'Nuevo recordatorio' : 'Cambiar recordatorio'),
+        appBar: barra(
+          widget.editar == null ? 'Nuevo recordatorio' : 'Cambiar recordatorio',
+        ),
         body: Padding(
           padding: EdgeInsets.all(28),
           child: Center(
@@ -6015,17 +6908,28 @@ class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
       );
     }
     final errorMomento = _errMomento;
+    final cuotas = _cuotasPendientes;
+    final opciones = opcionesDeMomento(ahora: DateTime.now(), vence: _vence);
+    final actual = _momento;
     return Scaffold(
-      appBar: barra(widget.editar == null ? 'Nuevo recordatorio' : 'Cambiar recordatorio'),
+      appBar: barra(
+        widget.editar == null ? 'Nuevo recordatorio' : 'Cambiar recordatorio',
+      ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
+          Text(
+            'Ya recibes un aviso automático cuando vence cada cuota. Aquí agregas los avisos extra que quieras, el día y la hora que tú elijas.',
+            style: TextStyle(color: CrediColors.muted, height: 1.35),
+          ),
+          const SizedBox(height: 16),
           const Text(
             'Cliente / préstamo',
             style: TextStyle(fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 8),
           DropdownButtonFormField<String>(
+            isExpanded: true,
             value: prestamoId,
             hint: const Text('Elige el préstamo'),
             items: store.prestamos.map((p) {
@@ -6037,20 +6941,53 @@ class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
                   .join(' ');
               return DropdownMenuItem(
                 value: p.id,
-                child: Text('$n · #${p.codigo}'),
+                child: Text(
+                  '$n · #${p.codigo}',
+                  overflow: TextOverflow.ellipsis,
+                ),
               );
             }).toList(),
             onChanged: _guardando
                 ? null
-                : (v) => setState(() {
-                      prestamoId = v;
-                      _usarMananaDelPrestamo();
-                    }),
+                : (v) => setState(() => _elegirPrestamo(v)),
           ),
+          if (cuotas.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            const Text('Cuota', style: TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<int>(
+              isExpanded: true,
+              value: cuotas.any((c) => c.numero == cuotaNumero)
+                  ? cuotaNumero
+                  : 0,
+              items: [
+                const DropdownMenuItem(
+                  value: 0,
+                  child: Text('Ninguna en particular'),
+                ),
+                ...cuotas.map(
+                  (c) => DropdownMenuItem(
+                    value: c.numero,
+                    child: Text(
+                      'Cuota #${c.numero} · ${c.fecha}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ],
+              onChanged: _guardando
+                  ? null
+                  : (v) => setState(() {
+                      cuotaNumero = v ?? 0;
+                      _poner(_momentoInicial());
+                    }),
+            ),
+          ],
           const SizedBox(height: 14),
           const Text('Motivo', style: TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
           DropdownButtonFormField<String>(
+            isExpanded: true,
             value: motivo,
             items: const [
               'Cuota próxima a vencer',
@@ -6058,6 +6995,26 @@ class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
               'Confirmar pago',
             ].map((m) => DropdownMenuItem(value: m, child: Text(m))).toList(),
             onChanged: _guardando ? null : (v) => setState(() => motivo = v!),
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            'Cuándo suena',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final o in opciones)
+                ChoiceChip(
+                  label: Text(o.etiqueta),
+                  selected: actual != null && actual == o.cuando,
+                  onSelected: _guardando
+                      ? null
+                      : (_) => setState(() => _poner(o.cuando)),
+                ),
+            ],
           ),
           const SizedBox(height: 14),
           Campo(
@@ -6067,21 +7024,25 @@ class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
             locked: _guardando,
             suffixIcon: const Icon(Icons.calendar_today_outlined),
             ayuda: 'Toca para elegir el día.',
-            onTap: _guardando ? null : () async {
-              final ahora = DateTime.now();
-              final hoy = DateTime(ahora.year, ahora.month, ahora.day);
-              final actual = parseFecha(fecha.text);
-              final inicial = actual == null || actual.isBefore(hoy) ? hoy : actual;
-              final d = await showDatePicker(
-                context: context,
-                initialDate: inicial,
-                firstDate: hoy,
-                lastDate: DateTime(2100),
-                helpText: 'Día del aviso',
-                confirmText: 'Aceptar',
-              );
-              if (d != null) setState(() => fecha.text = fechaTexto(d));
-            },
+            onTap: _guardando
+                ? null
+                : () async {
+                    final ahora = DateTime.now();
+                    final hoy = DateTime(ahora.year, ahora.month, ahora.day);
+                    final actual = parseFecha(fecha.text);
+                    final inicial = actual == null || actual.isBefore(hoy)
+                        ? hoy
+                        : actual;
+                    final d = await showDatePicker(
+                      context: context,
+                      initialDate: inicial,
+                      firstDate: hoy,
+                      lastDate: DateTime(2100),
+                      helpText: 'Día del aviso',
+                      confirmText: 'Aceptar',
+                    );
+                    if (d != null) setState(() => fecha.text = fechaTexto(d));
+                  },
           ),
           Campo(
             label: 'Hora',
@@ -6091,20 +7052,22 @@ class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
             suffixIcon: const Icon(Icons.access_time),
             error: errorMomento,
             ayuda: 'Toca para elegir la hora.',
-            onTap: _guardando ? null : () async {
-              final t = await showTimePicker(
-                context: context,
-                initialTime: _hora,
-                helpText: 'Hora del aviso',
-                confirmText: 'Aceptar',
-              );
-              if (t != null) {
-                setState(() {
-                  _hora = t;
-                  hora.text = horaEnTexto(t.hour, t.minute);
-                });
-              }
-            },
+            onTap: _guardando
+                ? null
+                : () async {
+                    final t = await showTimePicker(
+                      context: context,
+                      initialTime: _hora,
+                      helpText: 'Hora del aviso',
+                      confirmText: 'Aceptar',
+                    );
+                    if (t != null) {
+                      setState(() {
+                        _hora = t;
+                        hora.text = horaEnTexto(t.hour, t.minute);
+                      });
+                    }
+                  },
           ),
           Text(
             'A la hora que elijas, el teléfono muestra el aviso aunque CrediAPP esté cerrada.',
@@ -6112,83 +7075,20 @@ class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
           ),
           const SizedBox(height: 12),
           BotonVino(
-            texto: widget.editar == null ? 'Programar recordatorio' : 'Guardar cambios',
+            texto: widget.editar == null
+                ? 'Programar recordatorio'
+                : 'Guardar cambios',
             cargando: _guardando,
-            onPressed: _guardando ? null : () async {
-              if (!adminStore.parametros.recordatoriosAutomaticos) {
-                aviso(context, 'El administrador desactivó los recordatorios.');
-                return;
-              }
-              final usuario = Supabase.instance.client.auth.currentUser;
-              if (usuario == null) {
-                aviso(context, 'Inicia sesión para guardar el recordatorio');
-                return;
-              }
-              final coincidencias = store.prestamos.where((x) => x.id == prestamoId);
-              if (coincidencias.isEmpty) {
-                aviso(context, 'Elige primero el préstamo del recordatorio.');
-                return;
-              }
-              final fechaHora = _momento;
-              final problema = errorMomentoAviso(fechaHora, DateTime.now());
-              if (problema != null || fechaHora == null) {
-                aviso(context, problema ?? 'Elige la fecha y la hora');
-                return;
-              }
-              final p = coincidencias.first;
-              final nombre = store.clienteDe(p.clienteId).nombre.split(' ').take(2).join(' ');
-              setState(() => _guardando = true);
-              try {
-                final previo = widget.editar;
-                final datos = {
-                  'cliente_id': p.clienteId,
-                  'prestamo_id': p.id,
-                  'titulo': '$nombre · #${p.codigo}',
-                  'descripcion': motivo,
-                  'fecha_recordatorio': fechaHora.toIso8601String(),
-                  'estado': 'pendiente',
-                };
-                String idGuardado;
-                if (previo != null && previo.id != null) {
-                  await Supabase.instance.client
-                      .from('recordatorios')
-                      .update(datos)
-                      .eq('id', previo.id!)
-                      .eq('usuario_id', usuario.id);
-                  idGuardado = previo.id!;
-                } else {
-                  final guardado = await Supabase.instance.client
-                      .from('recordatorios')
-                      .insert({'usuario_id': usuario.id, ...datos})
-                      .select('id')
-                      .single();
-                  idGuardado = guardado['id'].toString();
-                }
-                final nuevo = Recordatorio(
-                  id: idGuardado,
-                  prestamoId: p.id,
-                  titulo: '$nombre · #${p.codigo}',
-                  motivo: motivo,
-                  fecha: fecha.text.trim(),
-                  hora: hora.text.trim(),
-                );
-                if (previo != null) {
-                  store.reemplazarRecordatorio(previo, nuevo);
-                } else {
-                  store.agregarRecordatorio(nuevo);
-                }
-                await _refrescarAvisosTelefono();
-                if (!mounted) return;
-                aviso(context, 'Listo. El aviso sale en el teléfono el ${fecha.text.trim()} a las ${hora.text.trim()}.');
-                Navigator.pop(context);
-              } catch (_) {
-                if (!mounted) return;
-                aviso(context, 'No se pudo guardar el recordatorio. Revisa tu internet e inténtalo de nuevo.');
-              } finally {
-                if (mounted) setState(() => _guardando = false);
-              }
-            },
+            onPressed: _guardando ? null : () => _guardar(otro: false),
           ),
+          if (widget.editar == null) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _guardando ? null : () => _guardar(otro: true),
+              icon: const Icon(Icons.add_alarm_outlined, size: 18),
+              label: const Text('Programar y agregar otro'),
+            ),
+          ],
         ],
       ),
     );
@@ -6290,12 +7190,15 @@ class _CobrosPageState extends State<CobrosPage> {
                 tooltip: 'Guardar para Excel',
                 icon: const Icon(Icons.file_download_outlined),
                 onPressed: lista.isEmpty
-                    ? () => aviso(context, 'No hay cobros en este periodo para guardar.')
+                    ? () => aviso(
+                        context,
+                        'No hay cobros en este periodo para guardar.',
+                      )
                     : () => guardarArchivoExcel(
-                          context,
-                          'cobros_${periodo.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_')}',
-                          csvCobros(lista),
-                        ),
+                        context,
+                        'cobros_${periodo.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_')}',
+                        csvCobros(lista),
+                      ),
               ),
             ],
           ),
@@ -6373,7 +7276,8 @@ class _CobrosPageState extends State<CobrosPage> {
                 const EstadoVacio(
                   icono: Icons.payments_outlined,
                   titulo: 'Todavía no hay cobros aquí',
-                  detalle: 'Cuando anotes un pago, aparecerá en esta lista con su fecha y monto.',
+                  detalle:
+                      'Cuando anotes un pago, aparecerá en esta lista con su fecha y monto.',
                 ),
               ...lista.map(
                 (p) => Padding(
@@ -6759,7 +7663,20 @@ class _GraficoCobrosMes extends StatelessWidget {
 
   final List<({DateTime mes, double total})> datos;
 
-  static const _meses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  static const _meses = [
+    'ene',
+    'feb',
+    'mar',
+    'abr',
+    'may',
+    'jun',
+    'jul',
+    'ago',
+    'sep',
+    'oct',
+    'nov',
+    'dic',
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -6768,8 +7685,14 @@ class _GraficoCobrosMes extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Cobrado por mes', style: TextStyle(fontWeight: FontWeight.w800)),
-          Text('Últimos 6 meses', style: TextStyle(color: CrediColors.muted, fontSize: 12)),
+          const Text(
+            'Cobrado por mes',
+            style: TextStyle(fontWeight: FontWeight.w800),
+          ),
+          Text(
+            'Últimos 6 meses',
+            style: TextStyle(color: CrediColors.muted, fontSize: 12),
+          ),
           const SizedBox(height: 12),
           if (maximo <= 0)
             Padding(
@@ -6795,21 +7718,34 @@ class _GraficoCobrosMes extends StatelessWidget {
                         children: [
                           Text(
                             datos[i].total > 0 ? soles(datos[i].total) : '',
-                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                           const SizedBox(height: 4),
                           Container(
-                            height: datos[i].total <= 0 ? 3 : (96 * datos[i].total / maximo).clamp(6.0, 96.0),
+                            height: datos[i].total <= 0
+                                ? 3
+                                : (96 * datos[i].total / maximo).clamp(
+                                    6.0,
+                                    96.0,
+                                  ),
                             margin: const EdgeInsets.symmetric(horizontal: 6),
                             decoration: BoxDecoration(
-                              color: i == datos.length - 1 ? CrediColors.vino : CrediColors.vinoSuave,
+                              color: i == datos.length - 1
+                                  ? CrediColors.vino
+                                  : CrediColors.vinoSuave,
                               borderRadius: BorderRadius.circular(6),
                             ),
                           ),
                           const SizedBox(height: 6),
                           Text(
                             _meses[datos[i].mes.month - 1],
-                            style: TextStyle(color: CrediColors.muted, fontSize: 12),
+                            style: TextStyle(
+                              color: CrediColors.muted,
+                              fontSize: 12,
+                            ),
                           ),
                         ],
                       ),
@@ -6859,7 +7795,8 @@ class _ObservacionPageState extends State<ObservacionPage> {
       debugPrint('No se pudo guardar la observación: $e');
       if (!mounted) return;
       setState(() => _guardando = false);
-      final sinTabla = e is PostgrestException &&
+      final sinTabla =
+          e is PostgrestException &&
           (e.code == 'PGRST205' || e.code == '42P01');
       aviso(
         context,

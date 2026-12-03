@@ -15,7 +15,8 @@ String? errorMontoPrestamo(String texto, double maximo) {
   final valor = numeroDeTexto(texto);
   if (valor == null) return 'Escribe solo números, por ejemplo 1000';
   if (valor < 1) return 'El monto mínimo es S/ 1';
-  if (valor > maximo + 0.001) return 'El máximo por préstamo es ${soles(maximo)}';
+  if (valor > maximo + 0.001)
+    return 'El máximo por préstamo es ${soles(maximo)}';
   return null;
 }
 
@@ -25,7 +26,8 @@ String? errorTasa(String texto, double maximo) {
   final valor = numeroDeTexto(texto);
   if (valor == null) return 'Escribe solo números, por ejemplo 20';
   if (valor < 0) return 'El interés no puede ser negativo';
-  if (valor > maximo + 0.001) return 'El máximo permitido es ${soles(maximo)} %';
+  if (valor > maximo + 0.001)
+    return 'El máximo permitido es ${soles(maximo)} %';
   return null;
 }
 
@@ -50,10 +52,10 @@ String textoAyudaCuotas(String frecuencia, int topeAdministrador) {
   final unidad = frecuencia == 'Mensual'
       ? 'meses'
       : frecuencia == 'Quincenal'
-          ? 'quincenas'
-          : frecuencia == 'Diaria'
-              ? 'días'
-              : 'semanas';
+      ? 'quincenas'
+      : frecuencia == 'Diaria'
+      ? 'días'
+      : 'semanas';
   return 'Cuántos pagos serán. Hasta $tope ($unidad).';
 }
 
@@ -85,8 +87,21 @@ String? errorCelular(String? texto, {bool obligatorio = true}) {
     return obligatorio ? 'Escribe el celular' : null;
   }
   if (!RegExp(r'^\d+$').hasMatch(limpio)) return 'Solo números';
-  if (limpio.length != 9) return 'Son 9 dígitos (te faltan ${9 - limpio.length > 0 ? 9 - limpio.length : 0})';
+  if (limpio.length != 9)
+    return 'Son 9 dígitos (te faltan ${9 - limpio.length > 0 ? 9 - limpio.length : 0})';
   if (!limpio.startsWith('9')) return 'El celular empieza con 9';
+  return null;
+}
+
+/// Nombre de una persona: entre 3 y 80 caracteres y con letras.
+String? errorNombrePersona(String? texto) {
+  final limpio = (texto ?? '').trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (limpio.isEmpty) return 'Escribe el nombre';
+  if (limpio.length < 3) return 'Escribe el nombre completo';
+  if (limpio.length > 80) return 'Es demasiado largo (máximo 80)';
+  if (!RegExp(r'\p{L}', unicode: true).hasMatch(limpio)) {
+    return 'El nombre debe tener letras';
+  }
   return null;
 }
 
@@ -107,10 +122,31 @@ String? errorMomentoAviso(DateTime? momento, DateTime ahora) {
   return null;
 }
 
+/// Un prestamista solo puede borrar clientes sin préstamos (por ejemplo, un
+/// registro hecho por error). El administrador puede borrar cualquiera.
+bool puedeEliminarCliente({
+  required bool tienePrestamos,
+  required bool esAdmin,
+}) => esAdmin || !tienePrestamos;
+
 /// La dirección del cliente es obligatoria.
 String? errorDireccion(String? texto) {
   final limpio = (texto ?? '').trim();
   if (limpio.isEmpty) return 'Escribe la dirección del cliente';
-  if (limpio.length < 5) return 'Escribe una dirección más completa (calle y número)';
+  if (limpio.length < 5)
+    return 'Escribe una dirección más completa (calle y número)';
   return null;
+}
+
+/// Las reglas de la base de datos responden con el texto "CrediAPP: " y el mensaje.
+/// Devuelve ese mensaje para mostrarlo tal cual; null si el error es otro.
+String? mensajeReglaServidor(Object error) {
+  final texto = error.toString();
+  final inicio = texto.indexOf('CrediAPP: ');
+  if (inicio < 0) return null;
+  var mensaje = texto.substring(inicio + 'CrediAPP: '.length);
+  final fin = mensaje.indexOf(', code:');
+  if (fin >= 0) mensaje = mensaje.substring(0, fin);
+  mensaje = mensaje.replaceAll(RegExp(r'\)+$'), '').trim();
+  return mensaje.isEmpty ? null : mensaje;
 }

@@ -28,9 +28,25 @@ void main() {
       fecha: '01/11/2026',
       estado: EstadoPrestamo.activo,
       cuotas: [
-        Cuota(numero: 1, fecha: '08/11/2026', monto: 100, estado: EstadoCuota.pendiente),
-        Cuota(numero: 2, fecha: '15/11/2026', monto: 100, estado: EstadoCuota.pendiente),
-        Cuota(numero: 4, fecha: '29/11/2026', monto: 100, montoPagado: 20, estado: EstadoCuota.pendiente),
+        Cuota(
+          numero: 1,
+          fecha: '08/11/2026',
+          monto: 100,
+          estado: EstadoCuota.pendiente,
+        ),
+        Cuota(
+          numero: 2,
+          fecha: '15/11/2026',
+          monto: 100,
+          estado: EstadoCuota.pendiente,
+        ),
+        Cuota(
+          numero: 4,
+          fecha: '29/11/2026',
+          monto: 100,
+          montoPagado: 20,
+          estado: EstadoCuota.pendiente,
+        ),
       ],
     );
     expect(cuotaEnTurno(prestamo)?.numero, 1);
@@ -51,7 +67,12 @@ void main() {
       fecha: '01/11/2026',
       estado: EstadoPrestamo.activo,
       cuotas: [
-        Cuota(numero: 1, fecha: '08/11/2026', monto: 55, estado: EstadoCuota.pendiente),
+        Cuota(
+          numero: 1,
+          fecha: '08/11/2026',
+          monto: 55,
+          estado: EstadoCuota.pendiente,
+        ),
       ],
     );
     expect(sePuedeTachar(limpio), isTrue);
@@ -65,13 +86,15 @@ void main() {
   });
 
   test('La copia del cuaderno vuelve a cargar la lista del día', () async {
-    store.clientes.add(Cliente(
-      id: 'c1',
-      nombre: 'Ana',
-      dni: '12345678',
-      telefono: '987654321',
-      direccion: 'Lima',
-    ));
+    store.clientes.add(
+      Cliente(
+        id: 'c1',
+        nombre: 'Ana',
+        dni: '12345678',
+        telefono: '987654321',
+        direccion: 'Lima',
+      ),
+    );
     store.registrarPrestamo(
       clienteId: 'c1',
       monto: 100,
@@ -103,8 +126,14 @@ void main() {
   });
 
   test('Sin señal se conservan las anotaciones que faltan subir', () async {
-    await encolar('usuario-2', const AnotacionPendiente(tipo: 'cobro', datos: {'n': 1}));
-    await encolar('usuario-2', const AnotacionPendiente(tipo: 'cobro', datos: {'n': 2}));
+    await encolar(
+      'usuario-2',
+      const AnotacionPendiente(tipo: 'cobro', datos: {'n': 1}),
+    );
+    await encolar(
+      'usuario-2',
+      const AnotacionPendiente(tipo: 'cobro', datos: {'n': 2}),
+    );
 
     await subirPendientes('usuario-2', (anotacion) async {
       if (anotacion.datos['n'] == 1) throw Exception('SocketException');
@@ -118,13 +147,15 @@ void main() {
   });
 
   test('Anotar un cobro baja el saldo de la cuota', () {
-    store.clientes.add(Cliente(
-      id: 'c1',
-      nombre: 'Ana',
-      dni: '12345678',
-      telefono: '987654321',
-      direccion: 'Lima',
-    ));
+    store.clientes.add(
+      Cliente(
+        id: 'c1',
+        nombre: 'Ana',
+        dni: '12345678',
+        telefono: '987654321',
+        direccion: 'Lima',
+      ),
+    );
     final prestamo = store.registrarPrestamo(
       clienteId: 'c1',
       monto: 100,
@@ -134,7 +165,13 @@ void main() {
       fecha: '01/11/2026',
       id: 'prestamo-2',
       cuotasGeneradas: [
-        Cuota(id: 'cuota-2', numero: 1, fecha: '01/11/2026', monto: 100, estado: EstadoCuota.pendiente),
+        Cuota(
+          id: 'cuota-2',
+          numero: 1,
+          fecha: '01/11/2026',
+          monto: 100,
+          estado: EstadoCuota.pendiente,
+        ),
       ],
     );
     anotarCobroEnCuaderno(

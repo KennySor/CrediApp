@@ -20,7 +20,8 @@ class ComprobantePago {
   Uint8List get bytes => base64Decode(contenido);
 }
 
-bool fotoSirve(Uint8List bytes) => bytes.length >= 100 && bytes.length <= 900000;
+bool fotoSirve(Uint8List bytes) =>
+    bytes.length >= 100 && bytes.length <= 900000;
 
 Future<void> guardarComprobanteTexto({
   required String prestamoId,

@@ -37,7 +37,12 @@ void main() {
     expect(avisoPrimeraCuota('Diaria'), contains('1 día'));
     expect(
       letrasDelPrestamo(
-          monto: 500, tasa: 10, cuotas: 61, frecuencia: 'Diaria', emision: DateTime(2026, 12, 2)),
+        monto: 500,
+        tasa: 10,
+        cuotas: 61,
+        frecuencia: 'Diaria',
+        emision: DateTime(2026, 12, 2),
+      ),
       isEmpty,
     );
   });
@@ -56,35 +61,38 @@ void main() {
     expect(fechaLetra(letras.first.fecha), 'miércoles, 09 dic. 2026, 17:40');
   });
 
-  test('Quincenal y mensual mueven la fecha un periodo, sin cambiar el total', () {
-    final quincenal = letrasDelPrestamo(
-      monto: 1000,
-      tasa: 20,
-      cuotas: 2,
-      frecuencia: 'Quincenal',
-      emision: DateTime(2026, 12, 2),
-    );
-    final mensual = letrasDelPrestamo(
-      monto: 1000,
-      tasa: 20,
-      cuotas: 2,
-      frecuencia: 'Mensual',
-      emision: DateTime(2026, 12, 2),
-    );
-
-    expect(quincenal.first.fecha, DateTime(2026, 12, 16));
-    expect(mensual.first.fecha, DateTime(2027, 1, 2));
-    expect(totalADevolver(quincenal), 1200);
-    expect(totalADevolver(mensual), 1200);
-    expect(
-      letrasDelPrestamo(
+  test(
+    'Quincenal y mensual mueven la fecha un periodo, sin cambiar el total',
+    () {
+      final quincenal = letrasDelPrestamo(
         monto: 1000,
         tasa: 20,
-        cuotas: 13,
+        cuotas: 2,
+        frecuencia: 'Quincenal',
+        emision: DateTime(2026, 12, 2),
+      );
+      final mensual = letrasDelPrestamo(
+        monto: 1000,
+        tasa: 20,
+        cuotas: 2,
         frecuencia: 'Mensual',
         emision: DateTime(2026, 12, 2),
-      ),
-      isEmpty,
-    );
-  });
+      );
+
+      expect(quincenal.first.fecha, DateTime(2026, 12, 16));
+      expect(mensual.first.fecha, DateTime(2027, 1, 2));
+      expect(totalADevolver(quincenal), 1200);
+      expect(totalADevolver(mensual), 1200);
+      expect(
+        letrasDelPrestamo(
+          monto: 1000,
+          tasa: 20,
+          cuotas: 13,
+          frecuencia: 'Mensual',
+          emision: DateTime(2026, 12, 2),
+        ),
+        isEmpty,
+      );
+    },
+  );
 }
