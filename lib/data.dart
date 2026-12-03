@@ -823,6 +823,13 @@ DateTime? parseFecha(String f) {
   );
 }
 
+/// El plazo cierra al terminar el día. La hora del préstamo solo recuerda.
+bool plazoCerrado(DateTime vence, DateTime ahora) {
+  final dia = DateTime(vence.year, vence.month, vence.day);
+  final hoy = DateTime(ahora.year, ahora.month, ahora.day);
+  return dia.isBefore(hoy);
+}
+
 String fechaTexto(DateTime d) =>
     '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
 

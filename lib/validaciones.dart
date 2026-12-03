@@ -105,12 +105,13 @@ String? errorNombrePersona(String? texto) {
   return null;
 }
 
-/// «08:00 a. m.», igual en cualquier teléfono.
-String horaEnTexto(int hora, int minuto) {
+/// «08:00 a. m.», igual en cualquier teléfono. Los segundos solo si hacen falta.
+String horaEnTexto(int hora, int minuto, {int segundo = 0}) {
   final pm = hora >= 12;
   var h = hora % 12;
   if (h == 0) h = 12;
-  return '${h.toString().padLeft(2, '0')}:${minuto.toString().padLeft(2, '0')} ${pm ? 'p. m.' : 'a. m.'}';
+  final seg = segundo <= 0 ? '' : ':${segundo.toString().padLeft(2, '0')}';
+  return '${h.toString().padLeft(2, '0')}:${minuto.toString().padLeft(2, '0')}$seg ${pm ? 'p. m.' : 'a. m.'}';
 }
 
 /// El aviso tiene que quedar en el futuro.

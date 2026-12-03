@@ -8,7 +8,8 @@ void main() {
     () {
       final vence = DateTime(2026, 12, 9, 17, 40);
       expect(recargoSugerido(vence, DateTime(2026, 12, 9, 17, 40)), 0);
-      expect(recargoSugerido(vence, DateTime(2026, 12, 9, 18)), 10);
+      expect(recargoSugerido(vence, DateTime(2026, 12, 9, 18)), 0);
+      expect(recargoSugerido(vence, DateTime(2026, 12, 10, 8)), 10);
       expect(recargoSugerido(vence, DateTime(2026, 12, 16, 10)), 10);
       expect(recargoSugerido(vence, DateTime(2026, 12, 23, 10)), 20);
     },
@@ -62,6 +63,30 @@ void main() {
     final ahora = DateTime(2026, 12, 2, 12);
     expect(clienteConCuotaVencida(prestamos, 'al-dia', ahora), isFalse);
     expect(clienteConCuotaVencida(prestamos, 'atrasado', ahora), isTrue);
+    final hoyTarde = [
+      Prestamo(
+        id: 'p3',
+        codigo: '0003',
+        clienteId: 'mismo-dia',
+        monto: 100,
+        tasa: 20,
+        frecuencia: 'Semanal',
+        fecha: '02/12/2026 10:00',
+        estado: EstadoPrestamo.activo,
+        cuotas: [
+          Cuota(
+            numero: 1,
+            fecha: '02/12/2026 10:00',
+            monto: 120,
+            estado: EstadoCuota.pendiente,
+          ),
+        ],
+      ),
+    ];
+    expect(
+      clienteConCuotaVencida(hoyTarde, 'mismo-dia', DateTime(2026, 12, 2, 18)),
+      isFalse,
+    );
   });
 
   Prestamo prestamoDe(String id, String cliente, EstadoPrestamo estado) =>

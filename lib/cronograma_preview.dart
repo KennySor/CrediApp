@@ -103,11 +103,13 @@ String fechaLetra(DateTime fecha) {
 }
 
 String avisoPrimeraCuota(String frecuencia) {
-  if (frecuencia == 'Diaria')
-    return 'La primera cuota vence 1 día después, a la misma hora.';
-  if (frecuencia == 'Quincenal')
-    return 'La primera cuota vence 14 días después, a la misma hora.';
-  if (frecuencia == 'Mensual')
-    return 'La primera cuota vence un mes después, a la misma hora.';
-  return 'La primera cuota vence 7 días después, a la misma hora.';
+  final cuando = frecuencia == 'Diaria'
+      ? '1 día después'
+      : frecuencia == 'Quincenal'
+      ? '14 días después'
+      : frecuencia == 'Mensual'
+      ? 'un mes después'
+      : '7 días después';
+  return 'La primera cuota vence $cuando, al terminar ese día. '
+      'Te avisamos a las 8:00 y a la misma hora en que guardaste el préstamo.';
 }

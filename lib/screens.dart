@@ -1238,10 +1238,13 @@ Future<void> _cargarDatosUsuarioIniciales() async {
       final textoEstado = (fila['estado_cuota'] ?? 'pendiente')
           .toString()
           .toLowerCase();
+      final cerrada =
+          vencimiento != null && plazoCerrado(vencimiento, DateTime.now());
       final estado = pagado >= importe - 0.001
           ? EstadoCuota.pagada
-          : ((textoEstado == 'atrasada' || textoEstado == 'vencida') ||
-                (vencimiento != null && vencimiento.isBefore(DateTime.now())))
+          : (cerrada ||
+                (vencimiento == null &&
+                    (textoEstado == 'atrasada' || textoEstado == 'vencida')))
           ? EstadoCuota.vencida
           : EstadoCuota.pendiente;
 
@@ -1477,12 +1480,14 @@ Future<void> _cargarDatosUsuarioIniciales() async {
         .order('fecha_recordatorio', ascending: true);
     final recordatorios = (filasRecordatorios as List).map((r) {
       final dt =
-          DateTime.tryParse((r['fecha_recordatorio'] ?? '').toString()) ??
-          DateTime.now();
+          (DateTime.tryParse((r['fecha_recordatorio'] ?? '').toString()) ??
+                  DateTime.now())
+              .toLocal();
       final fechaTexto =
           '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
-      final horaTexto =
-          '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+      final horaTexto = dt.second == 0
+          ? '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}'
+          : '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}:${dt.second.toString().padLeft(2, '0')}';
       return Recordatorio(
         id: r['id']?.toString(),
         prestamoId: r['prestamo_id']?.toString(),
@@ -6687,7 +6692,7 @@ class _AjustesAvisosState extends State<_AjustesAvisos> {
           ),
           const SizedBox(height: 8),
           Text(
-            'Cada cuota te avisa en el momento exacto en que vence y recibes un resumen diario. Para más avisos, toca el + y elige tú el día y la hora.',
+            'Cada cuota te avisa el día que vence, a las 8:00 y a la hora en que guardaste el préstamo. Esa hora solo recuerda: el plazo cierra al terminar el día. Para otro aviso, toca el + y elige tú el momento, aunque falte una semana.',
             style: TextStyle(color: CrediColors.muted, height: 1.35),
           ),
           const SizedBox(height: 10),
@@ -6732,6 +6737,8 @@ class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
   String motivo = 'Cuota próxima a vencer';
   final fecha = TextEditingController();
   final hora = TextEditingController(text: horaEnTexto(8, 0));
+  final plazo = TextEditingController(text: '5');
+  String _unidadPlazo = 'segundos';
   TimeOfDay _hora = const TimeOfDay(hour: 8, minute: 0);
   bool _guardando = false;
   int _creados = 0;
@@ -6805,7 +6812,28 @@ class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
   void _poner(DateTime momento) {
     fecha.text = fechaTexto(momento);
     _hora = TimeOfDay(hour: momento.hour, minute: momento.minute);
-    hora.text = horaEnTexto(momento.hour, momento.minute);
+    hora.text = horaEnTexto(
+      momento.hour,
+      momento.minute,
+      segundo: momento.second,
+    );
+  }
+
+  void _usarPlazo() {
+    final n = int.tryParse(plazo.text.trim());
+    if (n == null || n < 1) {
+      aviso(context, 'Escribe cuántos segundos o minutos faltan.');
+      return;
+    }
+    final tope = _unidadPlazo == 'segundos' ? 86400 : 60 * 24 * 30;
+    if (n > tope) {
+      aviso(context, 'Ese plazo es muy largo. Elige el día en el calendario.');
+      return;
+    }
+    final delta = _unidadPlazo == 'segundos'
+        ? Duration(seconds: n)
+        : Duration(minutes: n);
+    setState(() => _poner(DateTime.now().add(delta)));
   }
 
   void _elegirPrestamo(String? id) {
@@ -6825,6 +6853,7 @@ class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
   void dispose() {
     fecha.dispose();
     hora.dispose();
+    plazo.dispose();
     super.dispose();
   }
 
@@ -6964,7 +6993,7 @@ class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
         padding: const EdgeInsets.all(20),
         children: [
           Text(
-            'Ya recibes un aviso automático cuando vence cada cuota. Aquí agregas los avisos extra que quieras, el día y la hora que tú elijas.',
+            'Por defecto, cada cuota avisa a las 8:00 y a la hora en que guardaste el préstamo. El plazo cierra al terminar el día. Aquí puedes agregar otro aviso, en 5 segundos, en 2 minutos o cuando tú elijas, aunque la cuota venza en una semana.',
             style: TextStyle(color: CrediColors.muted, height: 1.35),
           ),
           const SizedBox(height: 16),
@@ -7060,6 +7089,54 @@ class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
                       : (_) => setState(() => _poner(o.cuando)),
                 ),
             ],
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            'O elige tú cuánto falta',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 88,
+                child: TextField(
+                  controller: plazo,
+                  enabled: !_guardando,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  value: _unidadPlazo,
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'segundos',
+                      child: Text('segundos'),
+                    ),
+                    DropdownMenuItem(value: 'minutos', child: Text('minutos')),
+                  ],
+                  onChanged: _guardando
+                      ? null
+                      : (v) => setState(() => _unidadPlazo = v ?? 'segundos'),
+                ),
+              ),
+            ],
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: _guardando ? null : _usarPlazo,
+              child: const Text('Usar este plazo'),
+            ),
           ),
           const SizedBox(height: 14),
           Campo(

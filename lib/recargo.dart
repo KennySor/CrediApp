@@ -4,13 +4,13 @@ import 'data.dart';
 const double recargoPorSemana = 10;
 
 int semanasDeAtraso(DateTime vence, DateTime pago) {
-  if (!pago.isAfter(vence)) return 0;
   final dias = DateTime(
     pago.year,
     pago.month,
     pago.day,
   ).difference(DateTime(vence.year, vence.month, vence.day)).inDays;
-  if (dias <= 0) return 1;
+  // El mismo día no hay atraso: el plazo cierra al terminar el día.
+  if (dias <= 0) return 0;
   final semanas = dias ~/ 7;
   if (semanas == 0) return 1;
   return semanas;
@@ -48,9 +48,12 @@ bool clienteConCuotaVencida(
     }
     for (final cuota in prestamo.cuotas) {
       if (cuota.saldoPendiente <= 0.001) continue;
-      if (cuota.estado == EstadoCuota.vencida) return true;
       final fecha = parseFecha(cuota.fecha);
-      if (fecha != null && fecha.isBefore(ahora)) return true;
+      if (fecha != null) {
+        if (plazoCerrado(fecha, ahora)) return true;
+        continue;
+      }
+      if (cuota.estado == EstadoCuota.vencida) return true;
     }
   }
   return false;

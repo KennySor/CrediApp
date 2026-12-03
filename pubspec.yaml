@@ -2,7 +2,7 @@ name: crediapp
 description: "CrediAPP - gestión de préstamos y cobros."
 publish_to: 'none'
 
-version: 1.12.0+22
+version: 1.12.1+23
 
 environment:
   sdk: ^3.10.7

@@ -79,8 +79,7 @@ List<AvisoProgramado> planAvisosTelefono({
     final fecha = parseFecha(cuota.fecha);
     if (fecha == null) continue;
     final dia = DateTime(fecha.year, fecha.month, fecha.day);
-    final vencida =
-        cuota.estado == EstadoCuota.vencida || fecha.isBefore(ahora);
+    final vencida = plazoCerrado(fecha, ahora);
     if (vencida) {
       for (var i = 0; i < 3; i++) {
         poner(hoy.add(Duration(days: i)), TonoAviso.vencida);
@@ -143,11 +142,12 @@ Future<void> prepararAvisosTelefono() async {
 DateTime? momentoRecordatorio(String fecha, String hora) {
   final dia = parseFecha(fecha);
   if (dia == null) return null;
-  final match = RegExp(r'(\d{1,2}):(\d{2})').firstMatch(hora);
+  final match = RegExp(r'(\d{1,2}):(\d{2})(?::(\d{2}))?').firstMatch(hora);
   if (match == null) return null;
   var h = int.parse(match.group(1)!);
   final min = int.parse(match.group(2)!);
-  if (h > 23 || min > 59) return null;
+  final seg = match.group(3) == null ? 0 : int.parse(match.group(3)!);
+  if (h > 23 || min > 59 || seg > 59) return null;
   final texto = hora.toLowerCase();
   final pm =
       texto.contains('p. m.') || texto.contains('p.m.') || texto.contains('pm');
@@ -158,7 +158,7 @@ DateTime? momentoRecordatorio(String fecha, String hora) {
   if (pm && h < 12) h += 12;
   if (am && h == 12) h = 0;
   if (h > 23) return null;
-  return DateTime(dia.year, dia.month, dia.day, h, min);
+  return DateTime(dia.year, dia.month, dia.day, h, min, seg);
 }
 
 int idDeRecordatorio(String id) {
@@ -201,19 +201,21 @@ List<OpcionMomento> opcionesDeMomento({
   DateTime? vence,
 }) {
   final lista = <OpcionMomento>[];
-  void poner(String etiqueta, DateTime cuando) {
-    final momento = _alMinuto(cuando);
+  void poner(String etiqueta, DateTime cuando, {bool exacto = false}) {
+    final momento = exacto ? cuando : _alMinuto(cuando);
     if (momento.isAfter(ahora)) lista.add(OpcionMomento(etiqueta, momento));
   }
 
   if (vence != null) {
-    poner('Cuando vence', vence);
+    poner('A la hora del préstamo', vence);
     poner('1 hora antes', vence.subtract(const Duration(hours: 1)));
     poner('3 horas antes', vence.subtract(const Duration(hours: 3)));
     poner('1 día antes', vence.subtract(const Duration(days: 1)));
     poner('2 días antes', vence.subtract(const Duration(days: 2)));
   }
-  poner('En 2 minutos', ahora.add(const Duration(minutes: 2)));
+  // El plazo puede ser dentro de una semana: igual se puede avisar enseguida.
+  poner('En 5 segundos', ahora.add(const Duration(seconds: 5)), exacto: true);
+  poner('En 2 minutos', ahora.add(const Duration(minutes: 2)), exacto: true);
   poner('En 1 hora', ahora.add(const Duration(hours: 1)));
   poner('Mañana 8:00', DateTime(ahora.year, ahora.month, ahora.day + 1, 8));
   return lista;
@@ -229,7 +231,11 @@ List<AvisoEnHora> avisosDeRecordatorios(
     final id = recordatorio.id;
     if (recordatorio.cumplido || id == null || id.isEmpty) continue;
     final cuando = momentoRecordatorio(recordatorio.fecha, recordatorio.hora);
-    if (cuando == null || !cuando.isAfter(ahora)) continue;
+    if (cuando == null) continue;
+    final recienPasado =
+        !cuando.isAfter(ahora) &&
+        ahora.difference(cuando) <= const Duration(minutes: 2);
+    if (!cuando.isAfter(ahora) && !recienPasado) continue;
     final motivo = recordatorio.motivo.trim();
     salida.add(
       AvisoEnHora(
@@ -243,7 +249,8 @@ List<AvisoEnHora> avisosDeRecordatorios(
   return salida;
 }
 
-/// Un aviso por cada cuota que sigue, a la hora exacta en que vence.
+/// Dos avisos por cuota que todavía no cerró el día: a las 8:00 y a la
+/// hora en que se guardó el préstamo. Esa hora solo recuerda.
 /// Sin nombres ni montos. Máximo [porPrestamo] cuotas por préstamo.
 List<AvisoEnHora> avisosPorCuota(
   Iterable<Prestamo> prestamos,
@@ -263,24 +270,52 @@ List<AvisoEnHora> avisosPorCuota(
     for (final cuota in pendientes) {
       if (puestos >= porPrestamo) break;
       final vence = parseFecha(cuota.fecha);
-      if (vence == null || !vence.isAfter(ahora)) continue;
-      salida.add(
-        AvisoEnHora(
-          id: idDeCuota(prestamo.id, cuota.numero),
-          cuando: vence,
-          titulo: 'Cuota por cobrar',
-          cuerpo: 'Una cuota vence ahora. Ábrela para anotar el pago.',
-        ),
-      );
-      puestos++;
+      if (vence == null || plazoCerrado(vence, ahora)) continue;
+      final manana = DateTime(vence.year, vence.month, vence.day, 8);
+      final horaGuardada = vence.hour == 0 && vence.minute == 0
+          ? null
+          : DateTime(
+              vence.year,
+              vence.month,
+              vence.day,
+              vence.hour,
+              vence.minute,
+            );
+      var agregados = 0;
+      if (manana.isAfter(ahora)) {
+        salida.add(
+          AvisoEnHora(
+            id: idDeCuota(prestamo.id, cuota.numero, '8'),
+            cuando: manana,
+            titulo: 'Cuota de hoy',
+            cuerpo: 'Hoy vence una cuota. El plazo cierra al terminar el día.',
+          ),
+        );
+        agregados++;
+      }
+      if (horaGuardada != null &&
+          horaGuardada != manana &&
+          horaGuardada.isAfter(ahora)) {
+        salida.add(
+          AvisoEnHora(
+            id: idDeCuota(prestamo.id, cuota.numero, 'hora'),
+            cuando: horaGuardada,
+            titulo: 'Recordatorio de cuota',
+            cuerpo:
+                'Recordatorio de la hora en que se guardó el préstamo. La cuota vence al terminar el día.',
+          ),
+        );
+        agregados++;
+      }
+      if (agregados > 0) puestos++;
     }
   }
   return salida;
 }
 
-int idDeCuota(String prestamoId, int numero) {
+int idDeCuota(String prestamoId, int numero, [String marca = '']) {
   var hash = 0;
-  for (final codigo in '$prestamoId:$numero'.codeUnits) {
+  for (final codigo in '$prestamoId:$numero:$marca'.codeUnits) {
     hash = (hash * 31 + codigo) & 0x7fffffff;
   }
   return 600000000 + (hash % 100000000);
@@ -511,6 +546,22 @@ Future<void> programarAvisosTelefono({
       ...avisosPorCuota(prestamos, momento),
       ...avisosDeRecordatorios(recordatorios, momento),
     ]) {
+      final ahoraReal = DateTime.now();
+      if (!aviso.cuando.isAfter(ahoraReal)) {
+        if (ahoraReal.difference(aviso.cuando) > const Duration(minutes: 2)) {
+          continue;
+        }
+        final marca = 'crediapp_ya_${aviso.id}';
+        if (prefs.getBool(marca) == true) continue;
+        await _plugin.show(
+          id: aviso.id,
+          title: aviso.titulo,
+          body: aviso.cuerpo,
+          notificationDetails: _detalles,
+        );
+        await prefs.setBool(marca, true);
+        continue;
+      }
       final cuando = tz.TZDateTime(
         lima,
         aviso.cuando.year,
@@ -518,6 +569,7 @@ Future<void> programarAvisosTelefono({
         aviso.cuando.day,
         aviso.cuando.hour,
         aviso.cuando.minute,
+        aviso.cuando.second,
       );
       await _agendar(
         id: aviso.id,

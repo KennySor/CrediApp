@@ -175,13 +175,44 @@ void main() {
     final avisos = avisosPorCuota([prestamo], DateTime(2026, 12, 2, 12));
 
     expect(avisos.map((a) => a.cuando).toList(), [
+      DateTime(2026, 12, 3, 8),
       DateTime(2026, 12, 3, 15, 30),
+      DateTime(2026, 12, 4, 8),
       DateTime(2026, 12, 4, 15, 30),
     ]);
-    expect(avisos.first.titulo, 'Cuota por cobrar');
+    expect(avisos.first.titulo, 'Cuota de hoy');
+    expect(avisos.first.cuerpo, contains('terminar el día'));
+    expect(avisos[1].titulo, 'Recordatorio de cuota');
     expect(avisos.first.cuerpo, isNot(contains('100')));
     expect(avisos.first.id, isNot(avisos.last.id));
-    expect(avisos.first.id, idDeCuota('p9', 2));
+    expect(avisos.first.id, idDeCuota('p9', 2, '8'));
+    expect(avisos[1].id, idDeCuota('p9', 2, 'hora'));
+  });
+
+  test('La hora del préstamo no cierra el plazo: el día sigue abierto', () {
+    final prestamo = _prestamo(
+      id: 'hoy',
+      estado: EstadoPrestamo.activo,
+      cuotas: [
+        Cuota(
+          numero: 1,
+          fecha: '02/12/2026 09:00',
+          monto: 100,
+          estado: EstadoCuota.pendiente,
+        ),
+      ],
+    );
+    final ahora = DateTime(2026, 12, 2, 12);
+    expect(plazoCerrado(DateTime(2026, 12, 2, 9), ahora), isFalse);
+    expect(plazoCerrado(DateTime(2026, 12, 1, 9), ahora), isTrue);
+    expect(avisosPorCuota([prestamo], ahora), isEmpty);
+    final plan = planAvisosTelefono(
+      ahora: ahora,
+      diasAviso: 3,
+      prestamos: [prestamo],
+    );
+    expect(plan.single.tono, TonoAviso.hoy);
+    expect(plan.single.dia, DateTime(2026, 12, 2));
   });
 
   test('Un préstamo cancelado no avisa y el tope por préstamo se respeta', () {
@@ -205,7 +236,7 @@ void main() {
       cuotas: cuotas,
     );
     final avisos = avisosPorCuota([activo, cancelado], DateTime(2026, 12, 2));
-    expect(avisos.length, 5);
+    expect(avisos.length, 10);
   });
 
   group('Atajos para elegir cuándo suena un recordatorio', () {
@@ -214,22 +245,25 @@ void main() {
     test('Sin cuota solo ofrece momentos relativos a ahora', () {
       final o = opcionesDeMomento(ahora: ahora);
       expect(o.map((e) => e.etiqueta).toList(), [
+        'En 5 segundos',
         'En 2 minutos',
         'En 1 hora',
         'Mañana 8:00',
       ]);
-      expect(o[0].cuando, DateTime(2026, 12, 3, 10, 2));
-      expect(o[1].cuando, DateTime(2026, 12, 3, 11, 0));
-      expect(o[2].cuando, DateTime(2026, 12, 4, 8));
+      expect(o[0].cuando, DateTime(2026, 12, 3, 10, 0, 45));
+      expect(o[1].cuando, DateTime(2026, 12, 3, 10, 2, 40));
+      expect(o[2].cuando, DateTime(2026, 12, 3, 11, 0));
+      expect(o[3].cuando, DateTime(2026, 12, 4, 8));
     });
 
     test(
       'En 2 minutos queda siempre en el futuro, aunque sea el minuto final',
       () {
         final tarde = DateTime(2026, 12, 3, 10, 0, 59);
-        final o = opcionesDeMomento(ahora: tarde).first;
-        expect(o.cuando.isAfter(tarde), isTrue);
-        expect(o.cuando.difference(tarde).inSeconds, greaterThanOrEqualTo(60));
+        final o = opcionesDeMomento(ahora: tarde);
+        final dosMin = o.firstWhere((e) => e.etiqueta == 'En 2 minutos');
+        expect(dosMin.cuando.isAfter(tarde), isTrue);
+        expect(dosMin.cuando.difference(tarde).inSeconds, 120);
       },
     );
 
@@ -237,18 +271,20 @@ void main() {
       final vence = DateTime(2026, 12, 10, 14, 30);
       final o = opcionesDeMomento(ahora: ahora, vence: vence);
       final por = {for (final e in o) e.etiqueta: e.cuando};
-      expect(por['Cuando vence'], vence);
+      expect(por['A la hora del préstamo'], vence);
       expect(por['1 hora antes'], DateTime(2026, 12, 10, 13, 30));
       expect(por['3 horas antes'], DateTime(2026, 12, 10, 11, 30));
       expect(por['1 día antes'], DateTime(2026, 12, 9, 14, 30));
       expect(por['2 días antes'], DateTime(2026, 12, 8, 14, 30));
+      expect(por['En 5 segundos'], DateTime(2026, 12, 3, 10, 0, 45));
+      expect(por['En 2 minutos'], DateTime(2026, 12, 3, 10, 2, 40));
     });
 
     test('No ofrece momentos que ya pasaron', () {
       final vence = DateTime(2026, 12, 3, 10, 30);
       final o = opcionesDeMomento(ahora: ahora, vence: vence);
       final etiquetas = o.map((e) => e.etiqueta).toList();
-      expect(etiquetas, contains('Cuando vence'));
+      expect(etiquetas, contains('A la hora del préstamo'));
       expect(etiquetas, isNot(contains('1 hora antes')));
       expect(etiquetas, isNot(contains('1 día antes')));
       expect(o.every((e) => e.cuando.isAfter(ahora)), isTrue);
@@ -260,10 +296,28 @@ void main() {
         vence: DateTime(2026, 12, 1, 9),
       );
       expect(o.map((e) => e.etiqueta).toList(), [
+        'En 5 segundos',
         'En 2 minutos',
         'En 1 hora',
         'Mañana 8:00',
       ]);
     });
+  });
+
+  test('Un recordatorio de 5 segundos conserva los segundos', () {
+    expect(
+      momentoRecordatorio('03/12/2026', '10:00:45 a. m.'),
+      DateTime(2026, 12, 3, 10, 0, 45),
+    );
+    final avisos = avisosDeRecordatorios([
+      Recordatorio(
+        id: 'corto',
+        titulo: 'Aviso',
+        motivo: 'Probar',
+        fecha: '03/12/2026',
+        hora: '10:00:45 a. m.',
+      ),
+    ], DateTime(2026, 12, 3, 10, 0, 40));
+    expect(avisos.single.cuando, DateTime(2026, 12, 3, 10, 0, 45));
   });
 }
