@@ -45,15 +45,15 @@ String? validarNumeroDocumento(
 }
 
 const fotosDocumentoMinimo = 2;
-const fotosDocumentoMaximo = 3;
+const fotosDocumentoMaximo = 2;
 
-/// Solo fotos: las dos caras del documento (la tercera es opcional).
+/// Solo las dos caras del documento: frontal y posterior.
 String? validarArchivosDocumento({required int fotos}) {
   if (fotos < fotosDocumentoMinimo) {
-    return 'Faltan las dos caras del documento. Puedes agregar una tercera foto.';
+    return 'Faltan las dos caras del documento: la frontal y la posterior.';
   }
   if (fotos > fotosDocumentoMaximo) {
-    return 'Máximo 3 fotos.';
+    return 'Solo dos fotos: la cara y el dorso del documento.';
   }
   return null;
 }

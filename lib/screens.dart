@@ -2771,11 +2771,7 @@ class _FotosClienteState extends State<_FotosCliente> {
               final foto = entrada.value;
               final titulo = esPdf(foto.bytes)
                   ? '${foto.etiqueta} en PDF'
-                  : '${foto.etiqueta} · ${entrada.key == 0
-                        ? 'Cara frontal'
-                        : entrada.key == 1
-                        ? 'Cara posterior'
-                        : 'Otra foto'}';
+                  : '${foto.etiqueta} · ${entrada.key == 0 ? 'Cara frontal' : 'Cara posterior'}';
               return Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Tarjeta(
@@ -2823,6 +2819,8 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
       ? 'dni'
       : 'carnet';
   final _fotos = <Uint8List>[];
+  int _fotosYaGuardadas = 0;
+  bool _conteoFotosListo = false;
   bool _eligiendoFoto = false;
   bool _consentimiento = false;
   late final telefono = TextEditingController(
@@ -2882,6 +2880,36 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    if (editando) {
+      _cargarFotosGuardadas();
+    } else {
+      _conteoFotosListo = true;
+    }
+  }
+
+  /// Las fotos que ya están en la nube cuentan para el tope de dos.
+  Future<void> _cargarFotosGuardadas() async {
+    try {
+      final docs = await leerDocumentosCliente(widget.cliente!.id);
+      if (!mounted) return;
+      setState(() {
+        _fotosYaGuardadas = docs.length;
+        _conteoFotosListo = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _conteoFotosListo = true);
+    }
+  }
+
+  int get _cupoFotos {
+    final cupo = fotosDocumentoMaximo - _fotosYaGuardadas - _fotos.length;
+    return cupo < 0 ? 0 : cupo;
+  }
+
+  @override
   void dispose() {
     verificador.dispose();
     super.dispose();
@@ -2915,11 +2943,15 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
     return errorVerificadorDni(dni.text, valor);
   }
 
-  String? get _faltaDocumento =>
-      editando ? null : validarArchivosDocumento(fotos: _fotos.length);
+  String? get _faltaDocumento {
+    if (!editando) return validarArchivosDocumento(fotos: _fotos.length);
+    if (_fotos.isEmpty) return null;
+    return validarArchivosDocumento(fotos: _fotosYaGuardadas + _fotos.length);
+  }
 
   Future<void> _agregarFoto(ImageSource origen) async {
-    if (_eligiendoFoto || _fotos.length >= fotosDocumentoMaximo) return;
+    final cupo = _cupoFotos;
+    if (_eligiendoFoto || cupo == 0) return;
     setState(() => _eligiendoFoto = true);
     try {
       final elegidas = <Uint8List>[];
@@ -2927,7 +2959,7 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
         final archivos = await ImagePicker().pickMultiImage(
           imageQuality: 50,
           maxWidth: 1280,
-          limit: fotosDocumentoMaximo - _fotos.length,
+          limit: cupo,
         );
         for (final archivo in archivos) {
           elegidas.add(await archivo.readAsBytes());
@@ -2953,9 +2985,15 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
         );
         return;
       }
+      final cupoAlVolver = _cupoFotos;
+      if (utiles.length > cupoAlVolver && mounted) {
+        aviso(
+          context,
+          'Solo se guardan dos fotos: la cara y el dorso del documento.',
+        );
+      }
       setState(() {
-        final cupo = fotosDocumentoMaximo - _fotos.length;
-        _fotos.addAll(utiles.take(cupo));
+        _fotos.addAll(utiles.take(cupoAlVolver));
       });
     } catch (_) {
       if (mounted) aviso(context, 'No se pudo abrir la cámara o la galería.');
@@ -3250,14 +3288,21 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
             const SizedBox(height: 4),
             Text(
               editando
-                  ? 'Puedes agregar fotos de las dos caras. No reemplaza las que ya estaban.'
-                  : 'Obligatorio. Fotos de las dos caras del documento, hasta 3.',
+                  ? (!_conteoFotosListo
+                        ? 'Revisando las fotos que ya tiene este cliente.'
+                        : _fotosYaGuardadas >= fotosDocumentoMaximo
+                        ? 'Este cliente ya tiene las dos fotos del documento.'
+                        : 'Puedes completar la cara que falte. No reemplaza las que ya estaban.')
+                  : 'Obligatorio. Una foto de la cara y otra del dorso.',
               style: TextStyle(color: CrediColors.muted, height: 1.35),
             ),
             const SizedBox(height: 8),
             ..._fotos.asMap().entries.map((entrada) {
-              const caras = ['Cara frontal', 'Cara posterior', 'Otra foto'];
-              final titulo = caras[entrada.key];
+              const caras = ['Cara frontal', 'Cara posterior'];
+              final indice = _fotosYaGuardadas + entrada.key;
+              final titulo = indice < caras.length
+                  ? caras[indice]
+                  : 'Foto ${indice + 1}';
               return Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Column(
@@ -3290,7 +3335,7 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
                 ),
               );
             }),
-            if (_fotos.length < fotosDocumentoMaximo)
+            if (_conteoFotosListo && _cupoFotos > 0)
               Row(
                 children: [
                   Expanded(
