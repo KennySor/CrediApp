@@ -13,6 +13,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
+import 'compromiso.dart';
 import 'compromiso_page.dart';
 import 'comprobantes_pago.dart';
 import 'cronograma_preview.dart';
@@ -43,6 +44,9 @@ class _LoginPageState extends State<LoginPage> {
   final clave = TextEditingController();
 
   static const _correoAdmin = 'administrador@crediapp.pe';
+  // SOLO PARA LA DEMOSTRACIÓN: deja la contraseña del administrador escrita
+  // en el login. Para quitarlo, dejar esta constante vacía ('').
+  static const _claveDemoAdmin = '';
   bool _modoAdmin = false;
 
   bool _ingresando = false;
@@ -59,6 +63,7 @@ class _LoginPageState extends State<LoginPage> {
     setState(() {
       _modoAdmin = true;
       correo.text = _correoAdmin;
+      clave.text = _claveDemoAdmin;
     });
   }
 
@@ -126,6 +131,7 @@ class _LoginPageState extends State<LoginPage> {
       clave.clear();
       if (admin) {
         correo.text = _correoAdmin;
+        clave.text = _claveDemoAdmin;
       } else if (correo.text.trim().toLowerCase() == _correoAdmin) {
         correo.clear();
       }
@@ -271,7 +277,7 @@ class _LoginPageState extends State<LoginPage> {
               Padding(
                 padding: EdgeInsets.only(top: 8),
                 child: Text(
-                  'Tu cuenta de administrador ya está puesta: solo escribe la contraseña.',
+                  'La cuenta y la contraseña del administrador ya están puestas: solo toca Entrar.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: CrediColors.muted, fontSize: 13),
                 ),
@@ -1140,6 +1146,20 @@ Future<void> _cargarDatosUsuarioIniciales() async {
       ));
     }
 
+    // Número correlativo por prestamista (#1, #2...). Va aparte para que la
+    // app siga funcionando si el script SQL todavía no se ejecutó.
+    final numeroDePrestamo = <String, String>{};
+    try {
+      final filasNumero = await db
+          .from('prestamos')
+          .select('id, numero_prestamo')
+          .eq('usuario_id', usuario.id);
+      for (final fila in (filasNumero as List)) {
+        final n = fila['numero_prestamo'];
+        if (n != null) numeroDePrestamo[fila['id'].toString()] = n.toString();
+      }
+    } catch (_) {}
+
     final prestamos = <Prestamo>[];
     final estadoActualizado = <String, String>{};
 
@@ -1179,7 +1199,8 @@ Future<void> _cargarDatosUsuarioIniciales() async {
 
       prestamos.add(Prestamo(
         id: id,
-        codigo: id.length >= 4 ? id.substring(id.length - 4).toUpperCase() : id,
+        codigo: numeroDePrestamo[id] ??
+            (id.length >= 4 ? id.substring(id.length - 4).toUpperCase() : id),
         clienteId: (fila['cliente_id'] ?? '').toString(),
         monto: monto,
         tasa: tasa,
@@ -1216,6 +1237,8 @@ Future<void> _cargarDatosUsuarioIniciales() async {
     } catch (e) {
       debugPrint('No se pudieron cargar las observaciones: $e');
     }
+
+    cargarCompromisosFirmados();
 
     // Persistir el estado calculado para que todas las pantallas y sesiones coincidan.
     for (final entry in estadoActualizado.entries) {
@@ -3639,6 +3662,9 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
   final cuotas = TextEditingController();
   String frecuencia = 'Semanal';
   DateTime fechaEmision = DateTime.now();
+  // Mientras no toquen la hora, se usa la del momento de guardar.
+  bool _horaManual = false;
+  Timer? _relojHora;
   bool _guardando = false;
   bool _intento = false;
   Uint8List? _foto;
@@ -3687,6 +3713,23 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
     for (final campo in [monto, tasa, cuotas]) {
       campo.addListener(_refrescarResumen);
     }
+    _relojHora = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (mounted && !_horaManual && !_guardando) _tomarHoraActual();
+    });
+  }
+
+  /// Pone la hora de ahora, conservando el día elegido (o hoy si no eligió).
+  void _tomarHoraActual() {
+    final ahora = DateTime.now();
+    setState(() {
+      fechaEmision = DateTime(
+        fechaEmision.year,
+        fechaEmision.month,
+        fechaEmision.day,
+        ahora.hour,
+        ahora.minute,
+      );
+    });
   }
 
   void _refrescarResumen() {
@@ -3749,6 +3792,7 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
     );
     if (elegida != null && mounted) {
       setState(() {
+        _horaManual = true;
         fechaEmision = DateTime(
           fechaEmision.year,
           fechaEmision.month,
@@ -3771,6 +3815,8 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
     final m = numeroDeTexto(monto.text)!;
     final t = numeroDeTexto(tasa.text)!;
     final n = int.parse(cuotas.text.trim());
+    // La hora que queda es la del momento de guardar, salvo que la hayan elegido a mano.
+    if (!_horaManual) _tomarHoraActual();
     final hoy = DateTime.now();
     final hoyFecha = DateTime(hoy.year, hoy.month, hoy.day);
     final limiteFecha = hoyFecha.add(const Duration(days: 30));
@@ -3830,6 +3876,15 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
         'estado_prestamo': 'activo',
       }).select('id').single();
       prestamoId = fila['id'] as String;
+      String? numeroAsignado;
+      try {
+        final n = await db
+            .from('prestamos')
+            .select('numero_prestamo')
+            .eq('id', prestamoId)
+            .single();
+        numeroAsignado = n['numero_prestamo']?.toString();
+      } catch (_) {}
 
       final filasCuotas = [
         for (final letra in letras)
@@ -3875,10 +3930,35 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
       final p = store.registrarPrestamo(
         clienteId: clienteId!, monto: m, tasa: t, nCuotas: n,
         frecuencia: frecuencia, fecha: _fechaTexto,
-        id: prestamoId, cuotasGeneradas: cuotasLocales,
+        id: prestamoId, codigo: numeroAsignado, cuotasGeneradas: cuotasLocales,
       );
       if (!mounted) return;
-      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => CronogramaPage(prestamo: p)));
+      final firmarAhora = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (c) => AlertDialog(
+          title: Text('Préstamo #${p.codigo} registrado'),
+          content: const Text(
+            'Falta el compromiso de pago. El cliente puede firmarlo ahora con el dedo, o puedes imprimirlo para que lo firme en papel.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Después'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Firmar o imprimir'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      final nav = Navigator.of(context);
+      nav.pushReplacement(MaterialPageRoute(builder: (_) => CronogramaPage(prestamo: p)));
+      if (firmarAhora == true) {
+        nav.push(MaterialPageRoute(builder: (_) => CompromisoPage(prestamo: p)));
+      }
     } catch (e) {
       // Si falló el guardado de cuotas, se intenta revertir el préstamo para no dejarlo incompleto.
       if (prestamoId != null) {
@@ -3896,6 +3976,7 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
 
   @override
   void dispose() {
+    _relojHora?.cancel();
     for (final campo in [monto, tasa, cuotas]) {
       campo.removeListener(_refrescarResumen);
     }
@@ -4058,6 +4139,13 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
               ),
             ],
           ),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'Si no cambias la hora, queda la del momento en que toques Registrar.',
+              style: TextStyle(color: CrediColors.muted, fontSize: 12),
+            ),
+          ),
           const SizedBox(height: 16),
           SelectorFoto(
             titulo: 'Foto del pago (opcional)',
@@ -4167,6 +4255,8 @@ class CronogramaPage extends StatelessWidget {
                 '${actual.frecuencia} · ${soles(actual.monto)}',
                 style: TextStyle(color: CrediColors.muted),
               ),
+              const SizedBox(height: 12),
+              TarjetaCompromiso(prestamo: actual),
               const SizedBox(height: 12),
               _ComprobantesPrestamo(
                 prestamo: actual,
@@ -4316,6 +4406,8 @@ class DetallePrestamoPage extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 12),
+          TarjetaCompromiso(prestamo: prestamo),
+          const SizedBox(height: 12),
           BotonVino(
             texto: 'Ver cronograma',
             onPressed: () => Navigator.push(
@@ -4333,7 +4425,7 @@ class DetallePrestamoPage extends StatelessWidget {
                 builder: (_) => CompromisoPage(prestamo: prestamo),
               ),
             ),
-            child: const Text('Compromiso digital'),
+            child: const Text('Compromiso: firmar o imprimir'),
           ),
           const SizedBox(height: 8),
           OutlinedButton(
@@ -5786,12 +5878,12 @@ class _AjustesAvisosState extends State<_AjustesAvisos> {
   }
 
   Future<void> _probar() async {
-    final ok = await probarAvisoEn(const Duration(seconds: 10));
+    final ok = await probarAvisoEn(const Duration(seconds: 5));
     if (!mounted) return;
     aviso(
       context,
       ok
-          ? 'Sale en 10 segundos. Puedes cerrar la app o bloquear el teléfono.'
+          ? 'Sale en 5 segundos. Puedes cerrar la app o bloquear el teléfono.'
           : 'No se pudo programar la prueba. Revisa que las notificaciones estén permitidas.',
     );
   }

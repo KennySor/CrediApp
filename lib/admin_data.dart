@@ -323,6 +323,7 @@ class CronogramaAdmin {
   CronogramaAdmin({
     required this.tieneDocumento,
     required this.tieneComprobante,
+    this.tieneCompromiso = false,
     required this.letras,
   });
 
@@ -331,6 +332,7 @@ class CronogramaAdmin {
     return CronogramaAdmin(
       tieneDocumento: j['tiene_documento'] == true,
       tieneComprobante: j['tiene_comprobante'] == true,
+      tieneCompromiso: j['tiene_compromiso'] == true,
       letras: (lista is List ? lista : const [])
           .whereType<Map>()
           .map((f) => LetraAdmin.fromJson(Map<String, dynamic>.from(f)))
@@ -340,6 +342,7 @@ class CronogramaAdmin {
 
   final bool tieneDocumento;
   final bool tieneComprobante;
+  final bool tieneCompromiso;
   final List<LetraAdmin> letras;
 }
 

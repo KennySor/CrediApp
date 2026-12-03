@@ -1663,6 +1663,11 @@ class _AdminCronogramaPageState extends State<AdminCronogramaPage> {
                 c.tieneComprobante,
                 'Del desembolso o de alguna cuota. La foto no se abre aquí.',
               ),
+              _marcaFoto(
+                'Compromiso de pago',
+                c.tieneCompromiso,
+                'Firmado en el teléfono o PDF subido por el prestamista.',
+              ),
               _Titulo('Letras'),
               if (c.letras.isEmpty)
                 Padding(

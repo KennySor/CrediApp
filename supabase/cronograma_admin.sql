@@ -26,7 +26,7 @@ begin
       from (
         select
           pr.id::text as id,
-          upper(right(pr.id::text, 4)) as codigo,
+          coalesce(pr.numero_prestamo::text, upper(right(pr.id::text, 4))) as codigo,
           coalesce(cl.nombre_cliente, 'Cliente') as cliente,
           pr.frecuencia_pago as frecuencia,
           to_char(pr.fecha_emision at time zone 'America/Lima', 'DD/MM/YYYY HH24:MI') as fecha,
@@ -91,6 +91,11 @@ begin
       select 1
       from public.documentos_cliente d
       where d.cliente_id = cliente
+    ),
+    'tiene_compromiso', exists (
+      select 1
+      from public.compromisos_prestamo k
+      where k.prestamo_id = p_prestamo_id
     ),
     'tiene_comprobante', exists (
       select 1

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'data.dart';
@@ -16,6 +17,7 @@ String textoCompromiso({
   required String frecuencia,
   required Iterable<Cuota> cuotas,
   DateTime? firmadoEn,
+  String codigo = '',
 }) {
   final quien = prestamista.trim().isEmpty ? 'el prestamista' : prestamista.trim();
   final letras = cuotas
@@ -26,10 +28,11 @@ String textoCompromiso({
       ? 'Al firmar con el dedo, esta constancia queda guardada en la cuenta.'
       : 'Firmado con el dedo en el teléfono el ${fechaHoraTexto(firmadoEn)}.';
   final lista = letras.isEmpty ? 'Sin cuotas cargadas.' : letras;
+  final numero = codigo.trim().isEmpty ? '' : 'Préstamo N.º ${codigo.trim()}\n\n';
   return '''
 Compromiso de pago
 
-$cliente, ${etiquetaDocumento(documento)}, deja constancia de que recibe ${soles(monto)} de $quien.
+$numero$cliente, ${etiquetaDocumento(documento)}, deja constancia de que recibe ${soles(monto)} de $quien.
 
 Tasa del plazo: ${tasa.toStringAsFixed(0)} %. Frecuencia: $frecuencia.
 
@@ -40,6 +43,22 @@ Total a devolver: ${soles(total)}.
 $cierre
 
 Este respaldo queda guardado en CrediAPP. No es un certificado digital.'''.trim();
+}
+
+/// Ids de préstamos que ya tienen compromiso firmado o PDF subido.
+final prestamosConCompromiso = ValueNotifier<Set<String>>(<String>{});
+
+Future<void> cargarCompromisosFirmados() async {
+  try {
+    final filas = await Supabase.instance.client
+        .from('compromisos_prestamo')
+        .select('prestamo_id');
+    prestamosConCompromiso.value = {
+      for (final f in (filas as List)) (f['prestamo_id'] ?? '').toString(),
+    };
+  } catch (e) {
+    debugPrint('No se pudieron leer los compromisos: $e');
+  }
 }
 
 class CompromisoGuardado {
@@ -105,4 +124,5 @@ Future<void> guardarCompromiso({
     if (firma != null) 'firma': base64Encode(firma),
     if (pdf != null) 'archivo_pdf': base64Encode(pdf),
   });
+  prestamosConCompromiso.value = {...prestamosConCompromiso.value, prestamoId};
 }

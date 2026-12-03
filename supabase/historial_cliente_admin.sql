@@ -26,7 +26,7 @@ begin
       from (
         select
           pr.id::text as id,
-          upper(right(pr.id::text, 4)) as codigo,
+          coalesce(pr.numero_prestamo::text, upper(right(pr.id::text, 4))) as codigo,
           coalesce(cl.nombre_cliente, 'Cliente') as cliente,
           pr.frecuencia_pago as frecuencia,
           to_char(pr.fecha_emision at time zone 'America/Lima', 'DD/MM/YYYY HH24:MI') as fecha,
@@ -82,7 +82,7 @@ begin
           pa.fecha_pago as momento,
           to_char(pa.fecha_pago at time zone 'America/Lima', 'DD/MM/YYYY HH24:MI') as fecha,
           pa.monto_abonado as monto,
-          upper(right(pr.id::text, 4)) as codigo,
+          coalesce(pr.numero_prestamo::text, upper(right(pr.id::text, 4))) as codigo,
           cu.numero_cuota as cuota,
           coalesce(pa.tipo_movimiento, '') as tipo,
           coalesce(pa.observacion, '') as observacion

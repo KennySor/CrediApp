@@ -9,6 +9,7 @@ import 'compromiso.dart';
 import 'data.dart';
 import 'documentos_cliente.dart';
 import 'docx_compromiso.dart';
+import 'pdf_compromiso.dart';
 import 'theme.dart';
 import 'visor_foto.dart';
 import 'widgets.dart';
@@ -69,6 +70,7 @@ class _CompromisoPageState extends State<CompromisoPage> {
       frecuencia: widget.prestamo.frecuencia,
       cuotas: widget.prestamo.cuotas,
       firmadoEn: firmadoEn,
+      codigo: widget.prestamo.codigo,
     );
   }
 
@@ -117,6 +119,19 @@ class _CompromisoPageState extends State<CompromisoPage> {
       if (mounted) aviso(context, 'No se pudo guardar el respaldo. Revisa la conexión.');
     } finally {
       if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  Future<void> _imprimir() async {
+    if (_guardando) return;
+    try {
+      await imprimirCompromiso(
+        texto: _guardado?.texto.isNotEmpty == true ? _guardado!.texto : _texto(),
+        firma: _guardado?.tieneFirma == true ? _guardado!.bytesFirma : null,
+        nombre: 'compromiso-prestamo-${widget.prestamo.codigo}',
+      );
+    } catch (_) {
+      if (mounted) aviso(context, 'No se pudo preparar el PDF para imprimir.');
     }
   }
 
@@ -175,9 +190,11 @@ class _CompromisoPageState extends State<CompromisoPage> {
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
               children: [
                 Text(
-                  'El texto ya trae los datos del préstamo. Ábrelo en Word y sale lleno. Si lo imprimen, sube el PDF firmado.',
+                  'Hay dos formas. El cliente firma con el dedo abajo y queda guardado, o lo imprimes, lo firma en papel y subes el PDF.',
                   style: TextStyle(color: CrediColors.muted, height: 1.35),
                 ),
+                const SizedBox(height: 10),
+                EstadoCompromiso(prestamoId: widget.prestamo.id),
                 const SizedBox(height: 12),
                 if (_cargando)
                   const LinearProgressIndicator(minHeight: 2)
@@ -185,6 +202,12 @@ class _CompromisoPageState extends State<CompromisoPage> {
                   Text(_error!, style: TextStyle(color: CrediColors.vino))
                 else ...[
                   Tarjeta(child: Text(_texto(), style: const TextStyle(height: 1.4))),
+                  const SizedBox(height: 8),
+                  FilledButton.icon(
+                    onPressed: _guardando ? null : _imprimir,
+                    icon: const Icon(Icons.print_outlined),
+                    label: const Text('Imprimir o guardar PDF'),
+                  ),
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
                     onPressed: _guardando ? null : _abrirWord,
@@ -247,6 +270,81 @@ class _CompromisoPageState extends State<CompromisoPage> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Fila corta que dice si el préstamo ya tiene compromiso firmado.
+class EstadoCompromiso extends StatelessWidget {
+  const EstadoCompromiso({super.key, required this.prestamoId});
+
+  final String prestamoId;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<Set<String>>(
+      valueListenable: prestamosConCompromiso,
+      builder: (context, ids, _) {
+        final firmado = ids.contains(prestamoId);
+        final color = firmado ? CrediColors.verde : CrediColors.ambar;
+        return Row(
+          children: [
+            Icon(firmado ? Icons.verified_outlined : Icons.edit_note_outlined,
+                size: 20, color: color),
+            const SizedBox(width: 8),
+            Text(
+              firmado ? 'Compromiso firmado' : 'Compromiso sin firmar',
+              style: TextStyle(fontWeight: FontWeight.w700, color: color),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Tarjeta para abrir el compromiso desde el cronograma o el detalle.
+class TarjetaCompromiso extends StatelessWidget {
+  const TarjetaCompromiso({super.key, required this.prestamo});
+
+  final Prestamo prestamo;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<Set<String>>(
+      valueListenable: prestamosConCompromiso,
+      builder: (context, ids, _) {
+        final firmado = ids.contains(prestamo.id);
+        return Tarjeta(
+          color: firmado ? CrediColors.verdeSuave : CrediColors.ambarSuave,
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    EstadoCompromiso(prestamoId: prestamo.id),
+                    const SizedBox(height: 2),
+                    Text(
+                      firmado
+                          ? 'Puedes verlo o imprimirlo cuando quieras.'
+                          : 'Que el cliente firme con el dedo o imprímelo.',
+                      style: TextStyle(color: CrediColors.muted, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+              TextButton(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => CompromisoPage(prestamo: prestamo)),
+                ),
+                child: Text(firmado ? 'Ver' : 'Firmar'),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

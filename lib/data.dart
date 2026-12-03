@@ -587,6 +587,7 @@ class AppStore extends ChangeNotifier {
     required String frecuencia,
     required String fecha,
     String? id,
+    String? codigo,
     List<Cuota>? cuotasGeneradas,
   }) {
     final cuota = (monto * (1 + tasa / 100)) / nCuotas;
@@ -599,10 +600,9 @@ class AppStore extends ChangeNotifier {
         estado: EstadoCuota.pendiente,
       ),
     );
-    final codigo = (700 + prestamos.length).toString().padLeft(4, '0');
     final p = Prestamo(
       id: id ?? 'p${prestamos.length + 1}',
-      codigo: codigo,
+      codigo: codigo ?? (700 + prestamos.length).toString().padLeft(4, '0'),
       clienteId: clienteId,
       monto: monto,
       tasa: tasa,

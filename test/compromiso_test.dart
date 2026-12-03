@@ -30,4 +30,43 @@ void main() {
     expect(utf8.decode(word, allowMalformed: true), contains('Ana López'));
     expect(utf8.decode(word, allowMalformed: true), contains('word/document.xml'));
   });
+
+  test('El compromiso lleva el número del préstamo cuando se conoce', () {
+    final con = textoCompromiso(
+      prestamista: 'Ana',
+      cliente: 'Luis Pérez',
+      documento: '12345678',
+      monto: 500,
+      tasa: 10,
+      frecuencia: 'Semanal',
+      cuotas: const [],
+      codigo: '3',
+    );
+    final sin = textoCompromiso(
+      prestamista: 'Ana',
+      cliente: 'Luis Pérez',
+      documento: '12345678',
+      monto: 500,
+      tasa: 10,
+      frecuencia: 'Semanal',
+      cuotas: const [],
+    );
+    expect(con, contains('Préstamo N.º 3'));
+    expect(sin, isNot(contains('Préstamo N.º')));
+  });
+
+  test('registrarPrestamo usa el número que asigna la base', () {
+    final tienda = AppStore();
+    final p = tienda.registrarPrestamo(
+      clienteId: 'c1',
+      monto: 400,
+      tasa: 10,
+      nCuotas: 4,
+      frecuencia: 'Semanal',
+      fecha: '02/12/2026',
+      id: 'abc',
+      codigo: '7',
+    );
+    expect(p.codigo, '7');
+  });
 }

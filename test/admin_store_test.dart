@@ -397,6 +397,7 @@ void main() {
       final c = CronogramaAdmin.fromJson({
         'tiene_documento': true,
         'tiene_comprobante': false,
+        'tiene_compromiso': true,
         'letras': [
           {
             'numero': 1,
@@ -416,6 +417,7 @@ void main() {
       });
       expect(c.tieneDocumento, isTrue);
       expect(c.tieneComprobante, isFalse);
+      expect(c.tieneCompromiso, isTrue);
       expect(c.letras.first.pagada, isTrue);
       expect(c.letras.last.vencida, isTrue);
       expect(c.letras.last.fecha, '16/12/2026 17:40');
