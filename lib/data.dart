@@ -701,6 +701,138 @@ class AppStore extends ChangeNotifier {
   void notificarCambios() {
     notifyListeners();
   }
+
+  IndicadoresCartera get indicadoresCartera => IndicadoresCartera.desde(this);
+}
+
+/// true = pagó después del vencimiento de la cuota; false = a tiempo; null = no comparable.
+bool? pagoFueConRetraso(Pago pago, Prestamo? prestamo) {
+  if (prestamo == null || pago.cuotaNumero == null) return null;
+  Cuota? cuota;
+  for (final c in prestamo.cuotas) {
+    if (c.numero == pago.cuotaNumero) {
+      cuota = c;
+      break;
+    }
+  }
+  if (cuota == null) return null;
+  final fechaPago = parseFecha(pago.fecha);
+  final fechaVence = parseFecha(cuota.fecha);
+  if (fechaPago == null || fechaVence == null) return null;
+  final diaPago = DateTime(fechaPago.year, fechaPago.month, fechaPago.day);
+  final diaVence = DateTime(fechaVence.year, fechaVence.month, fechaVence.day);
+  return diaPago.isAfter(diaVence);
+}
+
+/// true = cerró a tiempo; false = con retraso; null = no comparable.
+bool? cuotaPagadaATiempo(
+  Cuota cuota,
+  Prestamo prestamo,
+  Iterable<Pago> pagos,
+) {
+  if (cuota.estado != EstadoCuota.pagada) return null;
+  final vence = parseFecha(cuota.fecha);
+  if (vence == null) return null;
+  final abonos = pagos
+      .where(
+        (pg) => pg.prestamoId == prestamo.id && pg.cuotaNumero == cuota.numero,
+      )
+      .map((pg) => parseFecha(pg.fecha))
+      .whereType<DateTime>();
+  if (abonos.isEmpty) return null;
+  final ultimo = abonos.reduce((a, b) => a.isAfter(b) ? a : b);
+  final diaUltimo = DateTime(ultimo.year, ultimo.month, ultimo.day);
+  final diaVence = DateTime(vence.year, vence.month, vence.day);
+  return !diaUltimo.isAfter(diaVence);
+}
+
+/// Cifras de cartera para que el prestamista decida cobros y riesgo.
+class IndicadoresCartera {
+  const IndicadoresCartera({
+    required this.creditosEnCurso,
+    required this.creditosAlDia,
+    required this.creditosEnAtraso,
+    required this.cuotasVencidasPendientes,
+    required this.montoEnMora,
+    required this.clientesEnMora,
+    required this.letrasPagadasATiempo,
+    required this.letrasPagadasConRetraso,
+    required this.porCobrarHoy,
+    required this.cobradoMes,
+  });
+
+  final int creditosEnCurso;
+  final int creditosAlDia;
+  final int creditosEnAtraso;
+  final int cuotasVencidasPendientes;
+  final double montoEnMora;
+  final int clientesEnMora;
+  final int letrasPagadasATiempo;
+  final int letrasPagadasConRetraso;
+  final double porCobrarHoy;
+  final double cobradoMes;
+
+  /// 0–100. Solo letras comparables (a tiempo + con retraso).
+  double get porcentajePuntualidad {
+    final total = letrasPagadasATiempo + letrasPagadasConRetraso;
+    if (total == 0) return 0;
+    return (letrasPagadasATiempo * 100) / total;
+  }
+
+  factory IndicadoresCartera.desde(AppStore store) {
+    var enCurso = 0;
+    var alDia = 0;
+    var enAtraso = 0;
+    var cuotasVencidas = 0;
+    var mora = 0.0;
+    final clientesMora = <String>{};
+    var aTiempo = 0;
+    var conRetraso = 0;
+
+    for (final p in store.prestamos) {
+      if (p.estado == EstadoPrestamo.cancelado) continue;
+
+      final vigente =
+          p.estado == EstadoPrestamo.activo ||
+          p.estado == EstadoPrestamo.atrasado;
+      if (vigente) {
+        enCurso++;
+        if (p.estado == EstadoPrestamo.atrasado) {
+          enAtraso++;
+          clientesMora.add(p.clienteId);
+        } else {
+          alDia++;
+        }
+      }
+
+      for (final c in p.cuotas) {
+        if (c.estado == EstadoCuota.vencida && c.saldoPendiente > 0.001) {
+          cuotasVencidas++;
+          mora += c.saldoPendiente;
+          clientesMora.add(p.clienteId);
+        }
+        final puntual = cuotaPagadaATiempo(c, p, store.pagos);
+        if (puntual == true) {
+          aTiempo++;
+        } else if (puntual == false) {
+          conRetraso++;
+        }
+      }
+    }
+
+    return IndicadoresCartera(
+      creditosEnCurso: enCurso,
+      creditosAlDia: alDia,
+      creditosEnAtraso: enAtraso,
+      cuotasVencidasPendientes: cuotasVencidas,
+      montoEnMora: double.parse(mora.toStringAsFixed(2)),
+      clientesEnMora: clientesMora.length,
+      letrasPagadasATiempo: aTiempo,
+      letrasPagadasConRetraso: conRetraso,
+      porCobrarHoy: store.porCobrarHoy,
+      cobradoMes: store.cobradoMes,
+    );
+  }
 }
 
 String soles(num valor) {

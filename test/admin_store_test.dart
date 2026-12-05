@@ -135,6 +135,15 @@ class FakeAdminApi implements AdminApi {
             'codigo': 'AA11',
             'cuota': 1,
             'tipo': 'pago',
+            'fecha_vence': '08/12/2026 10:00',
+          },
+          {
+            'fecha': '20/11/2026 10:00',
+            'monto': 75.5,
+            'codigo': 'AA11',
+            'cuota': 2,
+            'tipo': 'pago',
+            'fecha_vence': '15/11/2026 10:00',
           },
         ],
       });
@@ -246,12 +255,142 @@ class FakeAdminApi implements AdminApi {
     if (falla != null) throw falla!;
     parametrosGuardados = Map<String, dynamic>.from(datos);
   }
+
+  Map<String, dynamic> indicadoresJson = {
+    'plataforma': {
+      'prestamistas_activos': 1,
+      'clientes': 6,
+      'creditos_en_curso': 4,
+      'creditos_al_dia': 3,
+      'creditos_en_atraso': 1,
+      'monto_colocado': 3250.5,
+      'cuotas_vencidas': 2,
+      'monto_en_mora': 450,
+      'clientes_en_mora': 1,
+      'letras_a_tiempo': 8,
+      'letras_con_retraso': 2,
+      'cobrado_mes': 700,
+      'por_cobrar_hoy': 300,
+      'cobrado_por_mes': [
+        {'anio': 2026, 'mes': 7, 'total': 100},
+        {'anio': 2026, 'mes': 8, 'total': 200},
+        {'anio': 2026, 'mes': 9, 'total': 150},
+        {'anio': 2026, 'mes': 10, 'total': 300},
+        {'anio': 2026, 'mes': 11, 'total': 250},
+        {'anio': 2026, 'mes': 12, 'total': 700},
+      ],
+    },
+    'prestamistas': [
+      {
+        'id': 'a1',
+        'nombre': 'Rosa Delgado',
+        'clientes': 4,
+        'creditos_en_curso': 3,
+        'creditos_al_dia': 2,
+        'creditos_en_atraso': 1,
+        'monto_colocado': 2350.5,
+        'cuotas_vencidas': 2,
+        'monto_en_mora': 450,
+        'clientes_en_mora': 1,
+        'letras_a_tiempo': 6,
+        'letras_con_retraso': 2,
+        'cobrado_mes': 500,
+        'por_cobrar_hoy': 300,
+      },
+      {
+        'id': 'a2',
+        'nombre': 'Carlos Mendoza',
+        'clientes': 2,
+        'creditos_en_curso': 1,
+        'creditos_al_dia': 1,
+        'creditos_en_atraso': 0,
+        'monto_colocado': 900,
+        'cuotas_vencidas': 0,
+        'monto_en_mora': 0,
+        'clientes_en_mora': 0,
+        'letras_a_tiempo': 2,
+        'letras_con_retraso': 0,
+        'cobrado_mes': 200,
+        'por_cobrar_hoy': 0,
+      },
+    ],
+  };
+
+  @override
+  Future<IndicadoresAdmin> indicadores() async {
+    if (falla != null) throw falla!;
+    return IndicadoresAdmin.fromJson(indicadoresJson);
+  }
 }
 
 void main() {
   _pruebasVerificacionDocumento();
   TestWidgetsFlutterBinding.ensureInitialized();
   SharedPreferences.setMockInitialValues({});
+
+  group('PagoAdmin · puntualidad', () {
+    test('Compara fecha de pago con fecha_vence', () {
+      final aTiempo = PagoAdmin.fromJson({
+        'fecha': '08/11/2026 10:00',
+        'monto': 100,
+        'codigo': '1',
+        'cuota': 1,
+        'fecha_vence': '08/11/2026 17:00',
+      });
+      final tarde = PagoAdmin.fromJson({
+        'fecha': '09/11/2026 08:00',
+        'monto': 100,
+        'codigo': '1',
+        'cuota': 1,
+        'fecha_vence': '08/11/2026 17:00',
+      });
+      final sinVence = PagoAdmin.fromJson({
+        'fecha': '08/11/2026',
+        'monto': 100,
+        'codigo': '1',
+        'cuota': 1,
+      });
+      expect(aTiempo.conRetraso, isFalse);
+      expect(tarde.conRetraso, isTrue);
+      expect(sinVence.conRetraso, isNull);
+    });
+  });
+
+  group('IndicadoresAdmin · parseo', () {
+    test('Parsea plataforma, puntualidad y detalle por prestamista', () {
+      final i = IndicadoresAdmin.fromJson({
+        'plataforma': {
+          'prestamistas_activos': 2,
+          'clientes': 10,
+          'creditos_en_curso': 5,
+          'creditos_al_dia': 4,
+          'creditos_en_atraso': 1,
+          'monto_colocado': 1000,
+          'cuotas_vencidas': 3,
+          'monto_en_mora': 200,
+          'clientes_en_mora': 2,
+          'letras_a_tiempo': 9,
+          'letras_con_retraso': 1,
+          'cobrado_mes': 400,
+          'por_cobrar_hoy': 150,
+        },
+        'prestamistas': [
+          {
+            'id': 'x1',
+            'nombre': 'Demo',
+            'letras_a_tiempo': 9,
+            'letras_con_retraso': 1,
+            'monto_en_mora': 200,
+          },
+        ],
+      });
+      expect(i.creditosEnCurso, 5);
+      expect(i.montoEnMora, 200);
+      expect(i.porcentajePuntualidad, 90);
+      expect(i.dePrestamista('x1')!.nombre, 'Demo');
+      expect(i.dePrestamista('no'), isNull);
+    });
+  });
 
   group('Rol administrador · AdminStore', () {
     test('Carga prestamistas y calcula totales', () async {
@@ -267,6 +406,12 @@ void main() {
       expect(s.cuotasVencidas, 2);
       expect(s.contar(EstadoPrestamista.suspendido), 1);
       expect(s.conVencidas.single.nombre, 'Rosa Delgado');
+      expect(s.errorIndicadores, isNull);
+      expect(s.indicadoresCartera.montoEnMora, 450);
+      expect(s.indicadoresCartera.porcentajePuntualidad, 80);
+      expect(s.indicadoresCartera.dePrestamista('a1')!.letrasConRetraso, 2);
+      expect(s.indicadoresCartera.cobradoPorMes.length, 6);
+      expect(s.indicadoresCartera.cobradoPorMes.last.total, 700);
       expect(s.rankingColocado.first.id, 'a1');
     });
 
@@ -449,8 +594,11 @@ void main() {
           contains('emergencia'),
         );
         expect(h.prestamos.last.orden, 0);
-        expect(h.pagos.single.monto, 75.5);
-        expect(h.pagos.single.codigo, 'AA11');
+        expect(h.pagos.length, 2);
+        expect(h.pagos.first.monto, 75.5);
+        expect(h.pagos.first.codigo, 'AA11');
+        expect(h.pagos.first.conRetraso, isFalse);
+        expect(h.pagos.last.conRetraso, isTrue);
       },
     );
 

@@ -11,8 +11,11 @@ import 'auth_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
+import 'abrir_word_stub.dart' if (dart.library.io) 'abrir_word_io.dart';
 import 'compromiso.dart';
+import 'declaracion_jurada.dart';
 import 'ocr_documento.dart';
 import 'compromiso_page.dart';
 import 'comprobantes_pago.dart';
@@ -1372,6 +1375,7 @@ Future<void> _cargarDatosUsuarioIniciales() async {
     }
 
     cargarCompromisosFirmados();
+    cargarDeclaracionesFirmadas();
 
     // Persistir el estado calculado para que todas las pantallas y sesiones coincidan.
     for (final entry in estadoActualizado.entries) {
@@ -2834,6 +2838,7 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
       ? 'dni'
       : 'carnet';
   final _fotos = <Uint8List>[];
+  Uint8List? _pdfDeclaracion;
   int _fotosYaGuardadas = 0;
   bool _conteoFotosListo = false;
   bool _eligiendoFoto = false;
@@ -3010,6 +3015,76 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
 
   String? _validarTelefono(String? valor) => errorCelular(valor);
 
+  String? get _errorDeclaracionDescarga => errorListoParaDeclaracion(
+        nombre: nombre.text,
+        documento: dni.text,
+        tipoDocumento: _tipoDocumento,
+        direccion: direccion.text,
+      );
+
+  String? get _faltaDeclaracionAlta =>
+      editando ? null : errorPdfDeclaracionParaAlta(_pdfDeclaracion);
+
+  Future<void> _descargarDeclaracion() async {
+    final error = _errorDeclaracionDescarga;
+    if (error != null) {
+      aviso(context, error);
+      return;
+    }
+    try {
+      final bytes = await generarDocxDeclaracion(
+        nombre: nombre.text.trim(),
+        documento: dni.text.trim(),
+        direccion: direccion.text.trim(),
+        tipoDocumento: _tipoDocumento,
+      );
+      final abierto = await abrirDocx(
+        bytes,
+        nombre: 'CrediAPP-declaracion-jurada.docx',
+      );
+      if (!mounted) return;
+      if (!abierto) {
+        aviso(context, 'No se pudo abrir Word en este teléfono.');
+      }
+    } catch (_) {
+      if (mounted) {
+        aviso(context, 'No se pudo armar la declaración jurada.');
+      }
+    }
+  }
+
+  Future<void> _elegirPdfDeclaracion() async {
+    if (_guardando) return;
+    try {
+      final resultado = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['pdf'],
+        withData: true,
+      );
+      final bytes = resultado?.files.single.bytes;
+      if (!mounted || bytes == null) return;
+      final error = errorPdfDeclaracionParaAlta(bytes);
+      if (error != null) {
+        aviso(context, error);
+        return;
+      }
+      setState(() => _pdfDeclaracion = bytes);
+    } catch (_) {
+      if (mounted) aviso(context, 'No se pudo abrir el PDF.');
+    }
+  }
+
+  Future<void> _revertirAltaCliente(String clienteId, String usuarioId) async {
+    try {
+      await Supabase.instance.client
+          .from('clientes')
+          .delete()
+          .eq('id', clienteId)
+          .eq('usuario_id', usuarioId);
+      store.quitarCliente(clienteId);
+    } catch (_) {}
+  }
+
   void _invalidarConsultaIdentidad() {
     if (editando ||
         (!_identidadConsultada &&
@@ -3100,6 +3175,11 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
     final falta = _faltaDocumento;
     if (falta != null) {
       aviso(context, falta);
+      return;
+    }
+    final faltaDeclaracion = _faltaDeclaracionAlta;
+    if (faltaDeclaracion != null) {
+      aviso(context, faltaDeclaracion);
       return;
     }
     final nombreIngresado = nombre.text.trim();
@@ -3211,14 +3291,7 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
           }
         } catch (_) {
           if (!editando) {
-            try {
-              await Supabase.instance.client
-                  .from('clientes')
-                  .delete()
-                  .eq('id', idGuardado)
-                  .eq('usuario_id', usuario.id);
-              store.quitarCliente(idGuardado);
-            } catch (_) {}
+            await _revertirAltaCliente(idGuardado, usuario.id);
           }
           if (!mounted) return;
           aviso(
@@ -3228,6 +3301,22 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
                 : 'No se pudo guardar el documento. El cliente no quedó registrado.',
           );
           if (editando && mounted) Navigator.pop(context);
+          return;
+        }
+      }
+      if (!editando) {
+        try {
+          await guardarDeclaracionJuradaPdf(
+            clienteId: idGuardado,
+            pdf: _pdfDeclaracion!,
+          );
+        } catch (_) {
+          await _revertirAltaCliente(idGuardado, usuario.id);
+          if (!mounted) return;
+          aviso(
+            context,
+            'No se pudo guardar el PDF de la declaración jurada. El cliente no quedó registrado.',
+          );
           return;
         }
       }
@@ -3376,8 +3465,80 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
               hint: 'Av. Ejemplo 123, distrito',
               ayuda: 'Obligatoria. Calle, número y distrito.',
               validator: errorDireccion,
+              onChanged: (_) => setState(() {}),
               inputFormatters: [LengthLimitingTextInputFormatter(120)],
             ),
+            OutlinedButton.icon(
+              onPressed: _guardando
+                  ? null
+                  : (_errorDeclaracionDescarga == null
+                        ? _descargarDeclaracion
+                        : () => aviso(context, _errorDeclaracionDescarga!)),
+              icon: const Icon(Icons.description_outlined),
+              label: const Text('Descargar declaración jurada'),
+            ),
+            if (!editando) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _guardando ? null : _elegirPdfDeclaracion,
+                icon: const Icon(Icons.upload_file_outlined),
+                label: Text(
+                  _pdfDeclaracion == null
+                      ? 'Subir PDF firmado'
+                      : 'Cambiar PDF firmado',
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 4),
+                child: Text(
+                  _faltaDeclaracionAlta ??
+                      'PDF firmado listo. Sin ese archivo no se da de alta al cliente.',
+                  style: TextStyle(
+                    color: _faltaDeclaracionAlta != null
+                        ? CrediColors.vino
+                        : CrediColors.muted,
+                    fontSize: 12,
+                    height: 1.3,
+                    fontWeight: _faltaDeclaracionAlta != null
+                        ? FontWeight.w600
+                        : FontWeight.w400,
+                  ),
+                ),
+              ),
+              if (_pdfDeclaracion != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: FotoGuardada(
+                    bytes: _pdfDeclaracion!,
+                    titulo: 'PDF de la declaración jurada',
+                    nombreArchivo: 'crediapp-declaracion',
+                  ),
+                ),
+            ] else if (_errorDeclaracionDescarga != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 4),
+                child: Text(
+                  'Para descargar: ${_errorDeclaracionDescarga!}',
+                  style: TextStyle(
+                    color: CrediColors.muted,
+                    fontSize: 12,
+                    height: 1.3,
+                  ),
+                ),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 4),
+                child: Text(
+                  'Puedes volver a descargar el Word. El PDF firmado se gestiona en la ficha del cliente.',
+                  style: TextStyle(
+                    color: CrediColors.muted,
+                    fontSize: 12,
+                    height: 1.3,
+                  ),
+                ),
+              ),
+            const SizedBox(height: 8),
             const Text(
               'Documento del cliente',
               style: TextStyle(fontWeight: FontWeight.w800),
@@ -3495,6 +3656,7 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
                   _guardando ||
                       _consultandoIdentidad ||
                       _faltaDocumento != null ||
+                      _faltaDeclaracionAlta != null ||
                       (!editando && !_consentimiento) ||
                       (!editando && !_identidadConsultada)
                   ? null
@@ -3565,23 +3727,8 @@ List<Prestamo> _prestamosOrdenados(String clienteId) {
 }
 
 /// true = pagó después del vencimiento de la cuota; null = no se pudo comparar.
-bool? _pagoFueConRetraso(Pago pago, Prestamo? prestamo) {
-  if (prestamo == null || pago.cuotaNumero == null) return null;
-  Cuota? cuota;
-  for (final c in prestamo.cuotas) {
-    if (c.numero == pago.cuotaNumero) {
-      cuota = c;
-      break;
-    }
-  }
-  if (cuota == null) return null;
-  final fechaPago = parseFecha(pago.fecha);
-  final fechaVence = parseFecha(cuota.fecha);
-  if (fechaPago == null || fechaVence == null) return null;
-  final diaPago = DateTime(fechaPago.year, fechaPago.month, fechaPago.day);
-  final diaVence = DateTime(fechaVence.year, fechaVence.month, fechaVence.day);
-  return diaPago.isAfter(diaVence);
-}
+bool? _pagoFueConRetraso(Pago pago, Prestamo? prestamo) =>
+    pagoFueConRetraso(pago, prestamo);
 
 List<Pago> _pagosDelCliente(Cliente cliente) {
   final ids = store.prestamosDe(cliente.id).map((p) => p.id).toSet();
@@ -3597,6 +3744,201 @@ List<Pago> _pagosDelCliente(Cliente cliente) {
     ),
   );
   return lista;
+}
+
+/// Descarga DOCX + subida del PDF firmado en la ficha del cliente.
+class _BloqueDeclaracionCliente extends StatefulWidget {
+  const _BloqueDeclaracionCliente({required this.cliente});
+
+  final Cliente cliente;
+
+  @override
+  State<_BloqueDeclaracionCliente> createState() =>
+      _BloqueDeclaracionClienteState();
+}
+
+class _BloqueDeclaracionClienteState extends State<_BloqueDeclaracionCliente> {
+  DeclaracionJuradaGuardada? _guardada;
+  bool _cargando = true;
+  bool _ocupado = false;
+
+  String get _tipoDocumento =>
+      RegExp(r'^\d{8}$').hasMatch(widget.cliente.dni) ? 'dni' : 'carnet';
+
+  String? get _errorDescarga => errorListoParaDeclaracion(
+        nombre: widget.cliente.nombre,
+        documento: widget.cliente.dni,
+        tipoDocumento: _tipoDocumento,
+        direccion: widget.cliente.direccion,
+      );
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  @override
+  void didUpdateWidget(covariant _BloqueDeclaracionCliente oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.cliente.id != widget.cliente.id) {
+      _cargar();
+    }
+  }
+
+  Future<void> _cargar() async {
+    setState(() => _cargando = true);
+    try {
+      final actual = await leerDeclaracionJurada(widget.cliente.id);
+      if (!mounted) return;
+      setState(() => _guardada = actual);
+      if (actual != null) {
+        clientesConDeclaracion.value = {
+          ...clientesConDeclaracion.value,
+          widget.cliente.id,
+        };
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _guardada = null);
+    } finally {
+      if (mounted) setState(() => _cargando = false);
+    }
+  }
+
+  Future<void> _descargar() async {
+    final error = _errorDescarga;
+    if (error != null) {
+      aviso(context, error);
+      return;
+    }
+    try {
+      final bytes = await generarDocxDeclaracion(
+        nombre: widget.cliente.nombre,
+        documento: widget.cliente.dni,
+        direccion: widget.cliente.direccion,
+        tipoDocumento: _tipoDocumento,
+      );
+      final abierto = await abrirDocx(
+        bytes,
+        nombre: 'CrediAPP-declaracion-jurada.docx',
+      );
+      if (!mounted) return;
+      if (!abierto) {
+        aviso(context, 'No se pudo abrir Word en este teléfono.');
+      }
+    } catch (_) {
+      if (mounted) {
+        aviso(context, 'No se pudo armar la declaración jurada.');
+      }
+    }
+  }
+
+  Future<void> _subirPdf() async {
+    if (_ocupado || widget.cliente.id.isEmpty) return;
+    setState(() => _ocupado = true);
+    try {
+      final resultado = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['pdf'],
+        withData: true,
+      );
+      final bytes = resultado?.files.single.bytes;
+      if (!mounted || bytes == null) return;
+      if (!esPdf(bytes) || bytes.length < 100 || bytes.length > 1400000) {
+        aviso(context, 'Elige un PDF de menos de 1.4 MB.');
+        return;
+      }
+      await guardarDeclaracionJuradaPdf(
+        clienteId: widget.cliente.id,
+        pdf: bytes,
+      );
+      await _cargar();
+      if (!mounted) return;
+      aviso(context, 'El PDF firmado de la declaración quedó guardado.');
+    } catch (_) {
+      if (mounted) aviso(context, 'No se pudo subir el PDF.');
+    } finally {
+      if (mounted) setState(() => _ocupado = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final firmada = _guardada?.tienePdf == true ||
+        clienteTieneDeclaracion(widget.cliente.id);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Declaración jurada',
+          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+        ),
+        const SizedBox(height: 8),
+        Tarjeta(
+          franja: firmada ? CrediColors.verde : CrediColors.ambar,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      firmada
+                          ? 'PDF firmado cargado'
+                          : 'PDF firmado pendiente',
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  ChipEstado(
+                    texto: firmada ? 'CARGADO' : 'PENDIENTE',
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                firmada
+                    ? 'Ya puedes registrar préstamos a este cliente (si el documento está verificado).'
+                    : 'Descarga el Word, hazlo firmar y sube solo el PDF. Sin ese PDF no se puede dar un préstamo.',
+                style: TextStyle(
+                  color: CrediColors.muted,
+                  fontSize: 12,
+                  height: 1.3,
+                ),
+              ),
+              if (_cargando) ...[
+                const SizedBox(height: 10),
+                const LinearProgressIndicator(minHeight: 2),
+              ] else ...[
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: _ocupado ? null : _descargar,
+                  icon: const Icon(Icons.download_outlined, size: 18),
+                  label: const Text('Descargar declaración'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _ocupado ? null : _subirPdf,
+                  icon: const Icon(Icons.upload_file_outlined, size: 18),
+                  label: Text(
+                    firmada ? 'Reemplazar PDF firmado' : 'Subir PDF firmado',
+                  ),
+                ),
+                if (_guardada?.tienePdf == true) ...[
+                  const SizedBox(height: 12),
+                  FotoGuardada(
+                    bytes: _guardada!.bytesPdf,
+                    titulo: 'PDF de la declaración jurada',
+                    nombreArchivo: 'crediapp-declaracion',
+                  ),
+                ],
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class HistorialClientePage extends StatefulWidget {
@@ -3668,7 +4010,7 @@ class _HistorialClientePageState extends State<HistorialClientePage>
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: store,
+      listenable: Listenable.merge([store, clientesConDeclaracion]),
       builder: (context, _) {
         final c = cliente;
         return Scaffold(
@@ -3852,6 +4194,8 @@ class _HistorialClientePageState extends State<HistorialClientePage>
             ],
           ),
         ),
+        const SizedBox(height: 14),
+        _BloqueDeclaracionCliente(cliente: c),
         const SizedBox(height: 14),
         const Text(
           'Documentos',
@@ -4693,6 +5037,7 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
     if (id == null || !store.clientes.any((c) => c.id == id)) return null;
     final cliente = store.clientes.firstWhere((c) => c.id == id);
     return errorVerificacionCliente(cliente.verificacion) ??
+        errorDeclaracionJurada(id) ??
         errorLimitePrestamos(store.prestamos, id);
   }
 
@@ -4852,6 +5197,11 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
     final sinVerificar = errorVerificacionCliente(cliente.verificacion);
     if (sinVerificar != null) {
       aviso(context, sinVerificar);
+      return;
+    }
+    final sinDeclaracion = errorDeclaracionJurada(cliente.id);
+    if (sinDeclaracion != null) {
+      aviso(context, sinDeclaracion);
       return;
     }
     final limite = errorLimitePrestamos(store.prestamos, cliente.id);
@@ -5036,7 +5386,10 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return ListenableBuilder(
+      listenable: clientesConDeclaracion,
+      builder: (context, _) {
+        return Scaffold(
       appBar: barra('Nuevo préstamo'),
       body: ListView(
         padding: const EdgeInsets.all(20),
@@ -5264,6 +5617,8 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
           ),
         ],
       ),
+        );
+      },
     );
   }
 }
@@ -7307,6 +7662,13 @@ class _AjustesAvisosState extends State<_AjustesAvisos> {
   }
 }
 
+String _etiquetaHoraDesplegable(int hora24) {
+  final pm = hora24 >= 12;
+  var h = hora24 % 12;
+  if (h == 0) h = 12;
+  return '$h ${pm ? 'p. m.' : 'a. m.'}';
+}
+
 class NuevoRecordatorioPage extends StatefulWidget {
   const NuevoRecordatorioPage({super.key, this.editar});
 
@@ -7756,35 +8118,90 @@ class _NuevoRecordatorioPageState extends State<NuevoRecordatorioPage> {
                     if (d != null) setState(() => fecha.text = fechaTexto(d));
                   },
           ),
-          Campo(
-            label: 'Hora',
-            controller: hora,
-            readOnly: true,
-            locked: _guardando,
-            suffixIcon: const Icon(Icons.access_time),
-            error: errorMomento,
-            ayuda: 'Toca para elegir la hora.',
-            onTap: _guardando
-                ? null
-                : () async {
-                    final t = await showTimePicker(
-                      context: context,
-                      initialTime: _hora,
-                      helpText: 'Hora del aviso',
-                      confirmText: 'Aceptar',
-                    );
-                    if (t != null) {
-                      setState(() {
-                        _hora = t;
-                        hora.text = horaEnTexto(t.hour, t.minute);
-                      });
-                    }
-                  },
+          const Text('Hora', style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 3,
+                child: DropdownButtonFormField<int>(
+                  isExpanded: true,
+                  value: _hora.hour,
+                  decoration: const InputDecoration(
+                    labelText: 'Hora',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: [
+                    for (var h = 0; h < 24; h++)
+                      DropdownMenuItem(
+                        value: h,
+                        child: Text(_etiquetaHoraDesplegable(h)),
+                      ),
+                  ],
+                  onChanged: _guardando
+                      ? null
+                      : (v) {
+                          if (v == null) return;
+                          setState(() {
+                            _hora = TimeOfDay(hour: v, minute: _hora.minute);
+                            hora.text = horaEnTexto(v, _hora.minute);
+                          });
+                        },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: DropdownButtonFormField<int>(
+                  isExpanded: true,
+                  value: _hora.minute,
+                  decoration: const InputDecoration(
+                    labelText: 'Minuto',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: [
+                    for (var m = 0; m < 60; m++)
+                      DropdownMenuItem(
+                        value: m,
+                        child: Text(m.toString().padLeft(2, '0')),
+                      ),
+                  ],
+                  onChanged: _guardando
+                      ? null
+                      : (v) {
+                          if (v == null) return;
+                          setState(() {
+                            _hora = TimeOfDay(hour: _hora.hour, minute: v);
+                            hora.text = horaEnTexto(_hora.hour, v);
+                          });
+                        },
+                ),
+              ),
+            ],
           ),
-          Text(
-            'A la hora que elijas, el teléfono muestra el aviso aunque CrediAPP esté cerrada.',
-            style: TextStyle(color: CrediColors.muted, height: 1.35),
-          ),
+          if (errorMomento != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                errorMomento,
+                style: TextStyle(
+                  color: CrediColors.vino,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 12,
+                ),
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'Elige la hora y el minuto en las listas. El teléfono avisa aunque CrediAPP esté cerrada.',
+                style: TextStyle(color: CrediColors.muted, height: 1.35),
+              ),
+            ),
           const SizedBox(height: 12),
           BotonVino(
             texto: widget.editar == null
@@ -8343,6 +8760,33 @@ class ResumenPage extends StatelessWidget {
     );
   }
 
+  Widget _cifraDecision(String valor, String etiqueta, Color color) {
+    return Expanded(
+      child: Tarjeta(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              valor,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              etiqueta,
+              style: TextStyle(color: CrediColors.muted, fontSize: 12),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -8357,21 +8801,15 @@ class ResumenPage extends StatelessWidget {
             ? 0.0
             : (cobrado / totalCartera).clamp(0.0, 1.0);
 
-        final activos = prestamos
-            .where((p) => p.estado == EstadoPrestamo.activo)
-            .length;
-        final atrasados = prestamos
-            .where((p) => p.estado == EstadoPrestamo.atrasado)
-            .length;
+        final i = store.indicadoresCartera;
+        final activos = i.creditosAlDia;
+        final atrasados = i.creditosEnAtraso;
         final cancelados = prestamos
             .where((p) => p.estado == EstadoPrestamo.cancelado)
             .length;
-
-        final vencidas = prestamos
-            .expand((p) => p.cuotas)
-            .where((c) => c.estado == EstadoCuota.vencida)
-            .toList();
-        final mora = vencidas.fold<double>(0, (s, c) => s + c.monto);
+        final mora = i.montoEnMora;
+        final letrasComparables =
+            i.letrasPagadasATiempo + i.letrasPagadasConRetraso;
 
         final saldos = <String, double>{};
         for (final p in prestamos) {
@@ -8400,8 +8838,26 @@ class ResumenPage extends StatelessWidget {
                       ('Monto prestado', prestado),
                       ('Cobrado total', cobrado),
                       ('Saldo por cobrar', saldo),
-                      ('Cobrado este mes', store.cobradoMes),
+                      ('Cobrado este mes', i.cobradoMes),
+                      ('Por cobrar hoy', i.porCobrarHoy),
                       ('En mora', mora),
+                      ('Creditos en curso', i.creditosEnCurso.toDouble()),
+                      ('Creditos al dia', i.creditosAlDia.toDouble()),
+                      ('Creditos con atraso', i.creditosEnAtraso.toDouble()),
+                      (
+                        'Cuotas vencidas',
+                        i.cuotasVencidasPendientes.toDouble(),
+                      ),
+                      ('Clientes en mora', i.clientesEnMora.toDouble()),
+                      (
+                        'Letras a tiempo',
+                        i.letrasPagadasATiempo.toDouble(),
+                      ),
+                      (
+                        'Letras con retraso',
+                        i.letrasPagadasConRetraso.toDouble(),
+                      ),
+                      ('Puntualidad %', i.porcentajePuntualidad),
                     ],
                     meses: porMes,
                   ),
@@ -8487,7 +8943,7 @@ class ResumenPage extends StatelessWidget {
                       Icons.calendar_month_outlined,
                       CrediColors.verde,
                       CrediColors.verdeSuave,
-                      soles(store.cobradoMes),
+                      soles(i.cobradoMes),
                       'Cobrado este mes',
                     ),
                     const SizedBox(width: 10),
@@ -8496,10 +8952,100 @@ class ResumenPage extends StatelessWidget {
                       _rojo,
                       CrediColors.rojoSuave,
                       soles(mora),
-                      'En mora · ${vencidas.length} cuotas',
+                      'En mora · ${i.cuotasVencidasPendientes} cuotas',
                     ),
                   ],
                 ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Indicadores de decisión',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Cifras para decidir cobros y a quién prestar.',
+                style: TextStyle(color: CrediColors.muted, height: 1.35),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  _cifraDecision(
+                    '${i.creditosEnCurso}',
+                    'En curso',
+                    CrediColors.vino,
+                  ),
+                  const SizedBox(width: 8),
+                  _cifraDecision(
+                    '${i.creditosAlDia}',
+                    'Al día',
+                    CrediColors.verde,
+                  ),
+                  const SizedBox(width: 8),
+                  _cifraDecision(
+                    '${i.creditosEnAtraso}',
+                    'Con atraso',
+                    CrediColors.rojo,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  _cifraDecision(
+                    '${i.cuotasVencidasPendientes}',
+                    'Cuotas vencidas',
+                    i.cuotasVencidasPendientes > 0
+                        ? CrediColors.rojo
+                        : CrediColors.verde,
+                  ),
+                  const SizedBox(width: 8),
+                  _cifraDecision(
+                    '${i.clientesEnMora}',
+                    'Clientes en mora',
+                    i.clientesEnMora > 0 ? CrediColors.rojo : CrediColors.verde,
+                  ),
+                  const SizedBox(width: 8),
+                  _cifraDecision(
+                    letrasComparables == 0
+                        ? '—'
+                        : '${i.porcentajePuntualidad.toStringAsFixed(0)}%',
+                    'Puntualidad',
+                    CrediColors.vino,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  _cifraDecision(
+                    '${i.letrasPagadasATiempo}',
+                    'Letras a tiempo',
+                    CrediColors.verde,
+                  ),
+                  const SizedBox(width: 8),
+                  _cifraDecision(
+                    '${i.letrasPagadasConRetraso}',
+                    'Letras con retraso',
+                    CrediColors.rojo,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  _cifraDecision(
+                    soles(i.porCobrarHoy),
+                    'Por cobrar hoy',
+                    CrediColors.vino,
+                  ),
+                  const SizedBox(width: 8),
+                  _cifraDecision(
+                    soles(i.montoEnMora),
+                    'Monto en mora',
+                    i.montoEnMora > 0 ? CrediColors.rojo : CrediColors.verde,
+                  ),
+                ],
               ),
               const SizedBox(height: 12),
               _GraficoCobrosMes(datos: porMes),
@@ -8509,7 +9055,7 @@ class ResumenPage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Estado de la cartera · ${prestamos.length} préstamos · ${store.clientes.length} clientes',
+                      'Estado de la cartera · ${i.creditosEnCurso} en curso · ${store.clientes.length} clientes',
                       style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
                     const SizedBox(height: 12),
@@ -8540,8 +9086,8 @@ class ResumenPage extends StatelessWidget {
                         ),
                       ),
                     const SizedBox(height: 4),
-                    _leyenda(CrediColors.verde, 'Activos', activos),
-                    _leyenda(_rojo, 'Atrasados', atrasados),
+                    _leyenda(CrediColors.verde, 'Al día', activos),
+                    _leyenda(_rojo, 'Con atraso', atrasados),
                     _leyenda(_azul, 'Cancelados', cancelados),
                   ],
                 ),

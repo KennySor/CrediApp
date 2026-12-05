@@ -116,6 +116,173 @@ class Prestamista {
   }
 }
 
+/// KPIs de un prestamista (RPC `indicadores_admin`).
+class IndicadoresPrestamistaAdmin {
+  const IndicadoresPrestamistaAdmin({
+    required this.id,
+    required this.nombre,
+    this.clientes = 0,
+    this.creditosEnCurso = 0,
+    this.creditosAlDia = 0,
+    this.creditosEnAtraso = 0,
+    this.montoColocado = 0,
+    this.cuotasVencidas = 0,
+    this.montoEnMora = 0,
+    this.clientesEnMora = 0,
+    this.letrasATiempo = 0,
+    this.letrasConRetraso = 0,
+    this.cobradoMes = 0,
+    this.porCobrarHoy = 0,
+  });
+
+  factory IndicadoresPrestamistaAdmin.fromJson(Map<String, dynamic> j) =>
+      IndicadoresPrestamistaAdmin(
+        id: _texto(j['id']),
+        nombre: _texto(j['nombre'], 'Prestamista'),
+        clientes: _entero(j['clientes']),
+        creditosEnCurso: _entero(j['creditos_en_curso']),
+        creditosAlDia: _entero(j['creditos_al_dia']),
+        creditosEnAtraso: _entero(j['creditos_en_atraso']),
+        montoColocado: _decimal(j['monto_colocado']),
+        cuotasVencidas: _entero(j['cuotas_vencidas']),
+        montoEnMora: _decimal(j['monto_en_mora']),
+        clientesEnMora: _entero(j['clientes_en_mora']),
+        letrasATiempo: _entero(j['letras_a_tiempo']),
+        letrasConRetraso: _entero(j['letras_con_retraso']),
+        cobradoMes: _decimal(j['cobrado_mes']),
+        porCobrarHoy: _decimal(j['por_cobrar_hoy']),
+      );
+
+  final String id;
+  final String nombre;
+  final int clientes;
+  final int creditosEnCurso;
+  final int creditosAlDia;
+  final int creditosEnAtraso;
+  final double montoColocado;
+  final int cuotasVencidas;
+  final double montoEnMora;
+  final int clientesEnMora;
+  final int letrasATiempo;
+  final int letrasConRetraso;
+  final double cobradoMes;
+  final double porCobrarHoy;
+
+  double get porcentajePuntualidad {
+    final total = letrasATiempo + letrasConRetraso;
+    if (total == 0) return 0;
+    return (letrasATiempo * 100) / total;
+  }
+}
+
+/// Un mes de cobros en los indicadores del administrador.
+class CobroMesAdmin {
+  const CobroMesAdmin({
+    required this.anio,
+    required this.mes,
+    required this.total,
+  });
+
+  factory CobroMesAdmin.fromJson(Map<String, dynamic> j) => CobroMesAdmin(
+    anio: _entero(j['anio']),
+    mes: _entero(j['mes']),
+    total: _decimal(j['total']),
+  );
+
+  final int anio;
+  final int mes;
+  final double total;
+
+  DateTime get fecha => DateTime(anio, mes, 1);
+}
+
+/// Totales de plataforma + detalle por prestamista (`indicadores_admin`).
+class IndicadoresAdmin {
+  const IndicadoresAdmin({
+    this.prestamistasActivos = 0,
+    this.clientes = 0,
+    this.creditosEnCurso = 0,
+    this.creditosAlDia = 0,
+    this.creditosEnAtraso = 0,
+    this.montoColocado = 0,
+    this.cuotasVencidas = 0,
+    this.montoEnMora = 0,
+    this.clientesEnMora = 0,
+    this.letrasATiempo = 0,
+    this.letrasConRetraso = 0,
+    this.cobradoMes = 0,
+    this.porCobrarHoy = 0,
+    this.cobradoPorMes = const [],
+    this.porPrestamista = const [],
+  });
+
+  factory IndicadoresAdmin.fromJson(Map<String, dynamic> j) {
+    final plat = j['plataforma'] is Map
+        ? Map<String, dynamic>.from(j['plataforma'] as Map)
+        : const <String, dynamic>{};
+    final lista = (j['prestamistas'] is List ? j['prestamistas'] as List : const [])
+        .whereType<Map>()
+        .map(
+          (f) => IndicadoresPrestamistaAdmin.fromJson(
+            Map<String, dynamic>.from(f),
+          ),
+        )
+        .toList();
+    final meses = (plat['cobrado_por_mes'] is List
+            ? plat['cobrado_por_mes'] as List
+            : const [])
+        .whereType<Map>()
+        .map((f) => CobroMesAdmin.fromJson(Map<String, dynamic>.from(f)))
+        .toList();
+    return IndicadoresAdmin(
+      prestamistasActivos: _entero(plat['prestamistas_activos']),
+      clientes: _entero(plat['clientes']),
+      creditosEnCurso: _entero(plat['creditos_en_curso']),
+      creditosAlDia: _entero(plat['creditos_al_dia']),
+      creditosEnAtraso: _entero(plat['creditos_en_atraso']),
+      montoColocado: _decimal(plat['monto_colocado']),
+      cuotasVencidas: _entero(plat['cuotas_vencidas']),
+      montoEnMora: _decimal(plat['monto_en_mora']),
+      clientesEnMora: _entero(plat['clientes_en_mora']),
+      letrasATiempo: _entero(plat['letras_a_tiempo']),
+      letrasConRetraso: _entero(plat['letras_con_retraso']),
+      cobradoMes: _decimal(plat['cobrado_mes']),
+      porCobrarHoy: _decimal(plat['por_cobrar_hoy']),
+      cobradoPorMes: meses,
+      porPrestamista: lista,
+    );
+  }
+
+  final int prestamistasActivos;
+  final int clientes;
+  final int creditosEnCurso;
+  final int creditosAlDia;
+  final int creditosEnAtraso;
+  final double montoColocado;
+  final int cuotasVencidas;
+  final double montoEnMora;
+  final int clientesEnMora;
+  final int letrasATiempo;
+  final int letrasConRetraso;
+  final double cobradoMes;
+  final double porCobrarHoy;
+  final List<CobroMesAdmin> cobradoPorMes;
+  final List<IndicadoresPrestamistaAdmin> porPrestamista;
+
+  double get porcentajePuntualidad {
+    final total = letrasATiempo + letrasConRetraso;
+    if (total == 0) return 0;
+    return (letrasATiempo * 100) / total;
+  }
+
+  IndicadoresPrestamistaAdmin? dePrestamista(String id) {
+    for (final p in porPrestamista) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+}
+
 /// Fila de `detalle_prestamista()`.
 class PrestamoAdmin {
   PrestamoAdmin({
@@ -198,6 +365,7 @@ class PagoAdmin {
     required this.cuota,
     this.tipo = '',
     this.observacion = '',
+    this.fechaVence = '',
   });
 
   factory PagoAdmin.fromJson(Map<String, dynamic> j) => PagoAdmin(
@@ -207,6 +375,7 @@ class PagoAdmin {
     cuota: _entero(j['cuota']),
     tipo: _texto(j['tipo']),
     observacion: _texto(j['observacion']),
+    fechaVence: _texto(j['fecha_vence']),
   );
 
   final String fecha;
@@ -215,6 +384,19 @@ class PagoAdmin {
   final int cuota;
   final String tipo;
   final String observacion;
+
+  /// Vencimiento de la cuota (para AL DÍA / CON RETRASO).
+  final String fechaVence;
+
+  /// true = pagó después del vencimiento; false = a tiempo; null = no comparable.
+  bool? get conRetraso {
+    final pago = parseFecha(fecha);
+    final vence = parseFecha(fechaVence);
+    if (pago == null || vence == null) return null;
+    final diaPago = DateTime(pago.year, pago.month, pago.day);
+    final diaVence = DateTime(vence.year, vence.month, vence.day);
+    return diaPago.isAfter(diaVence);
+  }
 }
 
 /// Todo lo que el administrador ve de un cliente: préstamos y pagos.
@@ -538,6 +720,9 @@ abstract class AdminApi {
   /// Devuelve null si todavía no hay ninguno guardado.
   Future<Map<String, dynamic>?> leerParametros();
   Future<void> guardarParametros(Map<String, dynamic> datos);
+
+  /// Totales de cartera y KPIs por prestamista.
+  Future<IndicadoresAdmin> indicadores();
 }
 
 class SupabaseAdminApi implements AdminApi {
@@ -717,6 +902,15 @@ class SupabaseAdminApi implements AdminApi {
   Future<void> guardarParametros(Map<String, dynamic> datos) async {
     await _db.rpc('guardar_parametros', params: {'p_datos': datos});
   }
+
+  @override
+  Future<IndicadoresAdmin> indicadores() async {
+    final r = _json(await _db.rpc('indicadores_admin'));
+    if (r is Map) {
+      return IndicadoresAdmin.fromJson(Map<String, dynamic>.from(r));
+    }
+    return const IndicadoresAdmin();
+  }
 }
 
 /// Traduce errores de Supabase a mensajes entendibles.
@@ -751,6 +945,7 @@ class AdminStore extends ChangeNotifier {
   final prestamistas = <Prestamista>[];
   final actividad = <Actividad>[];
   final parametros = ParametrosSistema();
+  IndicadoresAdmin indicadoresCartera = const IndicadoresAdmin();
 
   bool cargando = false;
   bool cargado = false;
@@ -758,6 +953,9 @@ class AdminStore extends ChangeNotifier {
 
   /// Si el historial no se pudo leer o guardar en Supabase.
   String? errorActividad;
+
+  /// Si falló la carga de indicadores (p. ej. falta el script SQL).
+  String? errorIndicadores;
 
   // ----------------------------- Consultas -----------------------------
 
@@ -806,7 +1004,20 @@ class AdminStore extends ChangeNotifier {
       cargando = false;
       notifyListeners();
     }
-    await cargarActividad();
+    await Future.wait([cargarActividad(), cargarIndicadores()]);
+  }
+
+  /// Carga KPIs de plataforma y por prestamista.
+  Future<void> cargarIndicadores() async {
+    try {
+      indicadoresCartera = await api.indicadores();
+      errorIndicadores = null;
+    } catch (e, st) {
+      debugPrint('Error al cargar indicadores admin: $e');
+      debugPrintStack(stackTrace: st);
+      errorIndicadores = mensajeErrorAdmin(e);
+    }
+    notifyListeners();
   }
 
   /// Trae el historial compartido desde Supabase.

@@ -8,8 +8,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'admin_data.dart';
 import 'avisos_telefono.dart';
 import 'contacto.dart';
+import 'declaracion_jurada.dart';
 import 'documentos_cliente.dart';
 import 'data.dart';
+import 'mensajes_cobro.dart';
 import 'recargo.dart';
 import 'screens.dart';
 import 'visor_foto.dart';
@@ -22,7 +24,7 @@ import 'widgets.dart';
 // ===========================================================================
 // ROL ADMINISTRADOR · Interfaz
 // ===========================================================================
-// Pestañas: Panel · Prestamistas · Clientes · Reportes · Más
+// Pestañas: Panel · Prestamistas · Clientes · Cartera · Más
 // Datos reales: listar_prestamistas(), detalle_prestamista(),
 // cambiar_estado_prestamista() (ver admin_data.dart).
 
@@ -85,7 +87,7 @@ class _AdminShellPageState extends State<AdminShellPage> {
           NavigationDestination(
             icon: Icon(Icons.dashboard_outlined),
             selectedIcon: Icon(Icons.dashboard, color: CrediColors.vino),
-            label: 'Panel',
+            label: 'Dashboard',
           ),
           NavigationDestination(
             icon: Icon(Icons.badge_outlined),
@@ -100,7 +102,7 @@ class _AdminShellPageState extends State<AdminShellPage> {
           NavigationDestination(
             icon: Icon(Icons.bar_chart_outlined),
             selectedIcon: Icon(Icons.bar_chart, color: CrediColors.vino),
-            label: 'Reportes',
+            label: 'Cartera',
           ),
           NavigationDestination(
             icon: Icon(Icons.menu),
@@ -416,6 +418,283 @@ class _FilaActividad extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
+// Gráficos del dashboard
+// ---------------------------------------------------------------------------
+
+class _GraficoCobradoMesAdmin extends StatelessWidget {
+  const _GraficoCobradoMesAdmin({required this.datos});
+
+  final List<CobroMesAdmin> datos;
+
+  static const _meses = [
+    'ene',
+    'feb',
+    'mar',
+    'abr',
+    'may',
+    'jun',
+    'jul',
+    'ago',
+    'sep',
+    'oct',
+    'nov',
+    'dic',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final serie = datos.isNotEmpty
+        ? datos
+        : List.generate(6, (i) {
+            final d = DateTime(DateTime.now().year, DateTime.now().month - (5 - i));
+            return CobroMesAdmin(anio: d.year, mes: d.month, total: 0);
+          });
+    final maximo = serie.fold<double>(0, (m, d) => d.total > m ? d.total : m);
+    return Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Cobrado por mes',
+            style: TextStyle(fontWeight: FontWeight.w800),
+          ),
+          Text(
+            'Últimos ${serie.length} meses en toda la plataforma',
+            style: TextStyle(color: CrediColors.muted, fontSize: 12),
+          ),
+          const SizedBox(height: 12),
+          if (maximo <= 0)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: Center(
+                child: Text(
+                  'Cuando haya cobros, verás la tendencia mes a mes.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: CrediColors.muted),
+                ),
+              ),
+            )
+          else
+            SizedBox(
+              height: 150,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  for (var i = 0; i < serie.length; i++)
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          Text(
+                            serie[i].total > 0 ? soles(serie[i].total) : '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Container(
+                            height: serie[i].total <= 0
+                                ? 3
+                                : (96 * serie[i].total / maximo).clamp(
+                                    6.0,
+                                    96.0,
+                                  ),
+                            margin: const EdgeInsets.symmetric(horizontal: 4),
+                            decoration: BoxDecoration(
+                              color: i == serie.length - 1
+                                  ? CrediColors.vino
+                                  : CrediColors.vinoSuave,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            _meses[(serie[i].mes - 1).clamp(0, 11)],
+                            style: TextStyle(
+                              color: CrediColors.muted,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GraficoDistribucionAdmin extends StatelessWidget {
+  const _GraficoDistribucionAdmin({
+    required this.titulo,
+    required this.detalle,
+    required this.partes,
+  });
+
+  final String titulo;
+  final String detalle;
+  final List<(String, double, Color)> partes;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = partes.fold<double>(0, (s, p) => s + p.$2);
+    return Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(titulo, style: const TextStyle(fontWeight: FontWeight.w800)),
+          Text(
+            detalle,
+            style: TextStyle(color: CrediColors.muted, fontSize: 12),
+          ),
+          const SizedBox(height: 12),
+          if (total <= 0)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Center(
+                child: Text(
+                  'Sin datos para graficar',
+                  style: TextStyle(color: CrediColors.muted),
+                ),
+              ),
+            )
+          else ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: SizedBox(
+                height: 14,
+                child: Row(
+                  children: [
+                    for (final p in partes)
+                      if (p.$2 > 0)
+                        Expanded(
+                          flex: (p.$2 * 100).round().clamp(1, 10000),
+                          child: Container(color: p.$3),
+                        ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            ...partes.map((p) {
+              final pct = total == 0 ? 0.0 : (p.$2 / total) * 100;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: p.$3,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(p.$1)),
+                    Text(
+                      '${p.$2.toStringAsFixed(p.$2 % 1 == 0 ? 0 : 1)} · ${pct.toStringAsFixed(0)}%',
+                      style: TextStyle(
+                        color: p.$3,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _GraficoColocadoAdmin extends StatelessWidget {
+  const _GraficoColocadoAdmin({required this.datos});
+
+  final List<IndicadoresPrestamistaAdmin> datos;
+
+  @override
+  Widget build(BuildContext context) {
+    final maximo = datos.fold<double>(
+      0,
+      (m, d) => d.montoColocado > m ? d.montoColocado : m,
+    );
+    return Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Monto colocado por prestamista',
+            style: TextStyle(fontWeight: FontWeight.w800),
+          ),
+          Text(
+            'Comparativo de cartera colocada',
+            style: TextStyle(color: CrediColors.muted, fontSize: 12),
+          ),
+          const SizedBox(height: 12),
+          if (datos.isEmpty || maximo <= 0)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Center(
+                child: Text(
+                  'Aún no hay montos colocados',
+                  style: TextStyle(color: CrediColors.muted),
+                ),
+              ),
+            )
+          else
+            ...datos.map((p) {
+              final pct = (p.montoColocado / maximo).clamp(0.0, 1.0);
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            p.nombre,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        Text(
+                          soles(p.montoColocado),
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: pct,
+                        minHeight: 10,
+                        backgroundColor: CrediColors.superficieAlt,
+                        color: CrediColors.vino,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 1. Panel
 // ---------------------------------------------------------------------------
 
@@ -424,100 +703,431 @@ class AdminPanelPage extends StatelessWidget {
 
   final ValueChanged<int> onIr;
 
+  Future<void> _refrescar() async {
+    await Future.wait([
+      adminStore.cargar(),
+      adminStore.cargarClientes(),
+    ]);
+  }
+
+  List<_AlertaDashboard> _alertas({
+    required IndicadoresAdmin i,
+    required int docsPendientes,
+    required int docsRechazados,
+    required int suspendidos,
+    required int conSegundo,
+    required List<IndicadoresPrestamistaAdmin> peorPuntualidad,
+  }) {
+    final lista = <_AlertaDashboard>[];
+    if (i.montoEnMora > 0) {
+      lista.add(
+        _AlertaDashboard(
+          prioridad: 1,
+          texto:
+              '${soles(i.montoEnMora)} en mora · ${i.cuotasVencidas} cuotas · ${i.clientesEnMora} clientes',
+          icono: Icons.money_off_csred_outlined,
+          color: _rojo,
+          fondo: _rojoSuave,
+          onTap: () => onIr(3),
+        ),
+      );
+    }
+    if (docsPendientes > 0) {
+      lista.add(
+        _AlertaDashboard(
+          prioridad: 2,
+          texto: docsPendientes == 1
+              ? '1 documento pendiente de revisión'
+              : '$docsPendientes documentos pendientes de revisión',
+          icono: Icons.fact_check_outlined,
+          color: _ambar,
+          fondo: _ambarSuave,
+          onTap: () => onIr(2),
+        ),
+      );
+    }
+    if (docsRechazados > 0) {
+      lista.add(
+        _AlertaDashboard(
+          prioridad: 3,
+          texto: docsRechazados == 1
+              ? '1 documento rechazado'
+              : '$docsRechazados documentos rechazados',
+          icono: Icons.cancel_outlined,
+          color: _rojo,
+          fondo: _rojoSuave,
+          onTap: () => onIr(2),
+        ),
+      );
+    }
+    if (suspendidos > 0) {
+      lista.add(
+        _AlertaDashboard(
+          prioridad: 4,
+          texto: suspendidos == 1
+              ? '1 cuenta suspendida'
+              : '$suspendidos cuentas suspendidas',
+          icono: Icons.pause_circle_outline,
+          color: _ambar,
+          fondo: _ambarSuave,
+          onTap: () => onIr(1),
+        ),
+      );
+    }
+    if (peorPuntualidad.isNotEmpty &&
+        peorPuntualidad.first.porcentajePuntualidad < 70) {
+      final p = peorPuntualidad.first;
+      lista.add(
+        _AlertaDashboard(
+          prioridad: 5,
+          texto:
+              '${p.nombre}: ${p.porcentajePuntualidad.toStringAsFixed(0)}% de puntualidad',
+          icono: Icons.trending_down,
+          color: _rojo,
+          fondo: _rojoSuave,
+          onTap: () => onIr(3),
+        ),
+      );
+    }
+    if (conSegundo > 0) {
+      lista.add(
+        _AlertaDashboard(
+          prioridad: 6,
+          texto: conSegundo == 1
+              ? '1 cliente en su 2.º préstamo'
+              : '$conSegundo clientes en su 2.º préstamo',
+          icono: Icons.copy_all_outlined,
+          color: _ambar,
+          fondo: _ambarSuave,
+          onTap: () => onIr(2),
+        ),
+      );
+    }
+    lista.sort((a, b) => a.prioridad.compareTo(b.prioridad));
+    return lista.take(4).toList();
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = adminStore;
     final estado = _estadoCarga();
+    final i = s.indicadoresCartera;
+    final letras = i.letrasATiempo + i.letrasConRetraso;
     final suspendidos = s.contar(EstadoPrestamista.suspendido);
-    final vencidas = s.conVencidas;
     final conSegundo = s.clientes.where((c) => c.enSegundoPrestamo).length;
+    final docsPendientes = s.clientes.where((c) => c.docPendiente).length;
+    final docsRechazados = s.clientes.where((c) => c.docRechazado).length;
+    final rankingRiesgo = [...i.porPrestamista]
+      ..sort((a, b) {
+        final porMora = b.montoEnMora.compareTo(a.montoEnMora);
+        if (porMora != 0) return porMora;
+        return b.cuotasVencidas.compareTo(a.cuotasVencidas);
+      });
+    final conMora = rankingRiesgo.where((p) => p.montoEnMora > 0).take(5).toList();
+    final rankingColocado = [...i.porPrestamista]
+      ..sort((a, b) => b.montoColocado.compareTo(a.montoColocado));
+    final peorPuntualidad = [...i.porPrestamista]
+        .where((p) => p.letrasATiempo + p.letrasConRetraso >= 3)
+        .toList()
+      ..sort(
+        (a, b) => a.porcentajePuntualidad.compareTo(b.porcentajePuntualidad),
+      );
+    final alertas = _alertas(
+      i: i,
+      docsPendientes: docsPendientes,
+      docsRechazados: docsRechazados,
+      suspendidos: suspendidos,
+      conSegundo: conSegundo,
+      peorPuntualidad: peorPuntualidad,
+    );
 
     return SafeArea(
       child: RefreshIndicator(
         color: CrediColors.vino,
-        onRefresh: s.cargar,
+        onRefresh: _refrescar,
         child: ListView(
-          physics: AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(16, 12, 16, 24),
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
           children: [
+            // 1) Encabezado
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Panel de control',
+                      const Text(
+                        'Dashboard',
                         style: TextStyle(
-                          fontSize: 26,
+                          fontSize: 24,
                           fontWeight: FontWeight.w800,
+                          height: 1.15,
                         ),
                       ),
+                      const SizedBox(height: 4),
                       Text(
-                        'Vista general de los prestamistas',
-                        style: TextStyle(color: CrediColors.muted),
+                        'Qué revisar ahora y cómo va la cartera',
+                        style: TextStyle(
+                          color: CrediColors.muted,
+                          height: 1.35,
+                        ),
                       ),
                     ],
                   ),
                 ),
-                InkWell(
-                  customBorder: CircleBorder(),
-                  onTap: () => onIr(4),
-                  child: CircleAvatar(
-                    radius: 24,
-                    backgroundColor: CrediColors.vinoBoton,
-                    child: Icon(
-                      Icons.admin_panel_settings,
-                      color: Colors.white,
-                    ),
+                IconButton(
+                  tooltip: 'Más opciones',
+                  onPressed: () => onIr(4),
+                  icon: Icon(
+                    Icons.admin_panel_settings_outlined,
+                    color: CrediColors.vino,
                   ),
                 ),
               ],
             ),
-            SizedBox(height: 16),
+            const SizedBox(height: 14),
             ?estado,
+            if (s.errorIndicadores != null)
+              _Aviso(
+                texto: s.errorIndicadores!,
+                icono: Icons.error_outline,
+                colorAviso: _rojo,
+                fondoAviso: _rojoSuave,
+                accion: 'Reintentar',
+                onTap: () => s.cargarIndicadores(),
+              ),
             if (estado == null) ...[
+              // 2) Alertas primero (acción inmediata)
+              if (alertas.isNotEmpty) ...[
+                const _Titulo('Atención ahora'),
+                ...alertas.map(
+                  (a) => _Aviso(
+                    texto: a.texto,
+                    icono: a.icono,
+                    colorAviso: a.color,
+                    fondoAviso: a.fondo,
+                    onTap: a.onTap,
+                  ),
+                ),
+                const SizedBox(height: 4),
+              ],
+
+              // 3) Pulso de salud
+              Container(
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+                decoration: BoxDecoration(
+                  color: CrediColors.vinoOscuro,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      alertas.isEmpty
+                          ? 'Cartera estable'
+                          : 'Pulso de la plataforma',
+                      style: const TextStyle(color: Colors.white70, fontSize: 13),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      soles(i.montoEnMora),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 34,
+                        fontWeight: FontWeight.w800,
+                        height: 1.05,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    const Text(
+                      'Monto en mora',
+                      style: TextStyle(color: Colors.white70, fontSize: 12),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _pulsoMini(
+                            '${i.creditosEnCurso}',
+                            'En curso',
+                          ),
+                        ),
+                        Expanded(
+                          child: _pulsoMini(
+                            '${i.creditosEnAtraso}',
+                            'En atraso',
+                          ),
+                        ),
+                        Expanded(
+                          child: _pulsoMini(
+                            letras == 0
+                                ? '—'
+                                : '${i.porcentajePuntualidad.toStringAsFixed(0)}%',
+                            'Puntualidad',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+
+              // 4) KPIs clave (pocos, accionables)
+              const _Titulo('Resumen operativo'),
               CuadriculaAdaptable(
-                proporcion: 1.35,
-                altoMinimo: 110,
+                proporcion: 1.45,
+                altoMinimo: 104,
                 children: [
                   _Kpi(
-                    icono: Icons.badge_outlined,
-                    valor: '${s.contar(EstadoPrestamista.activo)}',
-                    etiqueta: 'Prestamistas activos',
-                    onTap: () => onIr(1),
+                    icono: Icons.today_outlined,
+                    valor: soles(i.porCobrarHoy),
+                    etiqueta: 'Por cobrar hoy',
+                    onTap: () => onIr(3),
+                  ),
+                  _Kpi(
+                    icono: Icons.calendar_month_outlined,
+                    valor: soles(i.cobradoMes),
+                    etiqueta: 'Cobrado este mes',
+                    onTap: () => onIr(3),
                   ),
                   _Kpi(
                     icono: Icons.people_outline,
-                    valor: '${s.totalClientes}',
-                    etiqueta: 'Clientes registrados',
+                    valor: '${i.clientes > 0 ? i.clientes : s.totalClientes}',
+                    etiqueta: 'Clientes',
                     onTap: () => onIr(2),
                   ),
                   _Kpi(
                     icono: Icons.account_balance_wallet_outlined,
-                    valor: soles(s.montoColocado),
+                    valor: soles(
+                      i.montoColocado > 0 ? i.montoColocado : s.montoColocado,
+                    ),
                     etiqueta: 'Monto colocado',
-                    onTap: () => onIr(3),
-                  ),
-                  _Kpi(
-                    icono: Icons.warning_amber_rounded,
-                    valor: '${s.cuotasVencidas}',
-                    etiqueta: 'Cuotas vencidas',
-                    colorValor: s.cuotasVencidas > 0
-                        ? _rojo
-                        : CrediColors.verde,
                     onTap: () => onIr(3),
                   ),
                 ],
               ),
-              _Titulo('Ir a'),
+
+              // 5) Tendencias (gráficos)
+              const _Titulo('Tendencias'),
+              _GraficoCobradoMesAdmin(datos: i.cobradoPorMes),
+              const SizedBox(height: 10),
+              _GraficoDistribucionAdmin(
+                titulo: 'Estado de créditos',
+                detalle: 'Cómo está la cartera vigente',
+                partes: [
+                  ('Al día', i.creditosAlDia.toDouble(), CrediColors.verde),
+                  ('Con atraso', i.creditosEnAtraso.toDouble(), _rojo),
+                ],
+              ),
+              const SizedBox(height: 10),
+              _GraficoDistribucionAdmin(
+                titulo: 'Calidad de cobro',
+                detalle: 'Letras pagadas a tiempo o tarde',
+                partes: [
+                  ('A tiempo', i.letrasATiempo.toDouble(), CrediColors.verde),
+                  ('Con retraso', i.letrasConRetraso.toDouble(), _rojo),
+                ],
+              ),
+              const SizedBox(height: 10),
+              _GraficoColocadoAdmin(datos: rankingColocado.take(5).toList()),
+
+              // 6) A quién supervisar (lista accionable, sin duplicar gráfico de mora)
+              _Titulo(
+                'A quién supervisar',
+                accion: 'Ver cartera',
+                onAccion: () => onIr(3),
+              ),
+              if (conMora.isEmpty)
+                Tarjeta(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(
+                      children: [
+                        Icon(Icons.verified_outlined, color: CrediColors.verde),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Ningún prestamista tiene mora ahora',
+                            style: TextStyle(color: CrediColors.muted),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                ...conMora.map((ind) {
+                  Prestamista? cuenta;
+                  for (final p in s.prestamistas) {
+                    if (p.id == ind.id) {
+                      cuenta = p;
+                      break;
+                    }
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Tarjeta(
+                      onTap: cuenta == null
+                          ? () => onIr(3)
+                          : () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    AdminPrestamistaPage(p: cuenta!),
+                              ),
+                            ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  ind.nombre,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '${ind.cuotasVencidas} vencidas · '
+                                  '${ind.creditosEnAtraso} en atraso · '
+                                  '${(ind.letrasATiempo + ind.letrasConRetraso) == 0 ? '—' : '${ind.porcentajePuntualidad.toStringAsFixed(0)}% puntual'}',
+                                  style: TextStyle(
+                                    color: CrediColors.muted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Text(
+                            soles(ind.montoEnMora),
+                            style: TextStyle(
+                              color: _rojo,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Icon(Icons.chevron_right, color: CrediColors.muted),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+
+              // 7) Navegación secundaria
+              const _Titulo('Explorar'),
               CuadriculaAdaptable(
-                proporcion: 2.4,
-                altoMinimo: 56,
+                proporcion: 2.5,
+                altoMinimo: 52,
                 children: [
                   _Atajo(Icons.badge_outlined, 'Prestamistas', () => onIr(1)),
                   _Atajo(Icons.people_outline, 'Clientes', () => onIr(2)),
-                  _Atajo(Icons.bar_chart_outlined, 'Reportes', () => onIr(3)),
+                  _Atajo(Icons.bar_chart_outlined, 'Cartera', () => onIr(3)),
                   _Atajo(
                     Icons.history,
                     'Actividad',
@@ -525,64 +1135,10 @@ class AdminPanelPage extends StatelessWidget {
                   ),
                 ],
               ),
-              if (suspendidos > 0 || conSegundo > 0) ...[
-                _Titulo('Requiere atención'),
-                if (suspendidos > 0)
-                  _Aviso(
-                    texto: suspendidos == 1
-                        ? '1 cuenta suspendida'
-                        : '$suspendidos cuentas suspendidas',
-                    icono: Icons.pause_circle_outline,
-                    colorAviso: _ambar,
-                    fondoAviso: _ambarSuave,
-                    onTap: () => onIr(1),
-                  ),
-                if (conSegundo > 0)
-                  _Aviso(
-                    texto: conSegundo == 1
-                        ? '1 cliente va por su 2.º préstamo'
-                        : '$conSegundo clientes van por su 2.º préstamo',
-                    icono: Icons.copy_all_outlined,
-                    colorAviso: _ambar,
-                    fondoAviso: _ambarSuave,
-                    onTap: () => onIr(2),
-                  ),
-              ],
-              _Titulo(
-                'Prestamistas con cuotas vencidas',
-                accion: 'Ver todos',
-                onAccion: () => onIr(1),
-              ),
-              if (vencidas.isEmpty)
-                Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  child: Center(
-                    child: Text(
-                      'Ningún prestamista tiene cuotas vencidas',
-                      style: TextStyle(color: CrediColors.muted),
-                    ),
-                  ),
-                ),
-              ...vencidas
-                  .take(3)
-                  .map(
-                    (p) => _FilaPrestamista(
-                      p: p,
-                      extra: Text(
-                        p.cuotasVencidas == 1
-                            ? '1 vencida'
-                            : '${p.cuotasVencidas} vencidas',
-                        style: TextStyle(
-                          color: _rojo,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  ),
             ],
             if (s.actividad.isNotEmpty) ...[
               _Titulo(
-                'Tus últimas acciones',
+                'Actividad reciente',
                 accion: 'Ver todo',
                 onAccion: () => abrirActividad(context),
               ),
@@ -593,7 +1149,47 @@ class AdminPanelPage extends StatelessWidget {
       ),
     );
   }
+
+  Widget _pulsoMini(String valor, String etiqueta) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          valor,
+          style: const TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w800,
+            fontSize: 16,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          etiqueta,
+          style: const TextStyle(color: Colors.white70, fontSize: 11),
+        ),
+      ],
+    );
+  }
 }
+
+class _AlertaDashboard {
+  const _AlertaDashboard({
+    required this.prioridad,
+    required this.texto,
+    required this.icono,
+    required this.color,
+    required this.fondo,
+    required this.onTap,
+  });
+
+  final int prioridad;
+  final String texto;
+  final IconData icono;
+  final Color color;
+  final Color fondo;
+  final VoidCallback onTap;
+}
+
 
 // ---------------------------------------------------------------------------
 // 2. Usuarios (prestamistas)
@@ -984,11 +1580,37 @@ class AdminClientePage extends StatefulWidget {
   State<AdminClientePage> createState() => _AdminClientePageState();
 }
 
-class _AdminClientePageState extends State<AdminClientePage> {
+class _AdminClientePageState extends State<AdminClientePage>
+    with SingleTickerProviderStateMixin {
   bool _borrando = false;
+  late final TabController _tabs;
+  late Future<HistorialClienteAdmin> _historial = adminStore.historialDe(
+    widget.c,
+  );
+  late String _verificacion = widget.c.verificacion;
+
+  ClienteAdmin get c => widget.c;
+
+  Prestamista? get _dueno {
+    for (final p in adminStore.prestamistas) {
+      if (p.id == c.prestamistaId) return p;
+    }
+    return null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs = TabController(length: 3, vsync: this);
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
 
   Future<void> _eliminarCliente() async {
-    final c = widget.c;
     final tieneDeudas = c.prestamos > 0;
     final ok = await showDialog<bool>(
       context: context,
@@ -1027,40 +1649,60 @@ class _AdminClientePageState extends State<AdminClientePage> {
     }
   }
 
-  late Future<HistorialClienteAdmin> _historial = adminStore.historialDe(
-    widget.c,
-  );
-  late String _verificacion = widget.c.verificacion;
-
-  ClienteAdmin get c => widget.c;
-
-  Prestamista? get _dueno {
-    for (final p in adminStore.prestamistas) {
-      if (p.id == c.prestamistaId) return p;
-    }
-    return null;
+  Future<void> _refrescar() async {
+    setState(() => _historial = adminStore.historialDe(c));
+    await _historial;
   }
 
-  Widget _dato(
-    IconData icono,
-    String etiqueta,
-    String valor, {
-    bool ultimo = false,
-  }) {
+  String _etiquetaVerificacion(String v) {
+    switch (v) {
+      case 'verificado':
+        return 'VERIFICADO';
+      case 'rechazado':
+        return 'RECHAZADO';
+      default:
+        return 'PENDIENTE';
+    }
+  }
+
+  String _detalleVerificacion(String v) {
+    switch (v) {
+      case 'verificado':
+        return 'El documento fue revisado y aceptado.';
+      case 'rechazado':
+        return 'El documento fue rechazado. No debe recibir préstamos.';
+      default:
+        return 'Falta la revisión del documento.';
+    }
+  }
+
+  String _mensajeWhatsapp() {
+    final nombre = primerNombre(c.nombre);
+    final prestamista = primerNombre(c.prestamista);
+    return '${nombre.isEmpty ? 'Hola' : 'Hola $nombre'}, te escribe ${prestamista.isEmpty ? 'CrediAPP' : prestamista} (vía administración). ';
+  }
+
+  Widget _celda(String etiqueta, String valor) {
     return Padding(
-      padding: EdgeInsets.only(bottom: ultimo ? 0 : 12),
-      child: Row(
+      padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icono, size: 20, color: CrediColors.muted),
-          SizedBox(width: 10),
-          Text(etiqueta, style: TextStyle(color: CrediColors.muted)),
-          SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              valor.isEmpty ? '—' : valor,
-              textAlign: TextAlign.right,
-              style: TextStyle(fontWeight: FontWeight.w700),
+          Text(
+            etiqueta,
+            style: TextStyle(
+              color: CrediColors.muted,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            valor.isEmpty ? '—' : valor,
+            style: const TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 13,
+              height: 1.25,
             ),
           ),
         ],
@@ -1069,18 +1711,22 @@ class _AdminClientePageState extends State<AdminClientePage> {
   }
 
   Widget _filaPrestamo(PrestamoAdmin x) {
+    final atrasado = x.estado.toLowerCase() == 'atrasado';
+    final segundo = x.esSegundo;
     final fechas = [
       if (x.fecha.isNotEmpty) 'Prestado el ${x.fecha}',
       if (x.proximo.isNotEmpty) 'Próxima cuota ${x.proximo}',
-      '${x.pagadas}/${x.cuotas} cuotas',
       if (x.frecuenciaTexto.isNotEmpty) x.frecuenciaTexto,
     ].join(' · ');
-    final segundo = x.esSegundo;
     return Padding(
-      padding: EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: 8),
       child: Tarjeta(
-        color: segundo ? _ambarSuave : null,
-        franja: segundo ? _ambar : null,
+        color: segundo
+            ? _ambarSuave
+            : (atrasado ? CrediColors.rojoSuave : null),
+        franja: segundo
+            ? _ambar
+            : (atrasado ? _rojo : null),
         onTap: x.id.isEmpty
             ? null
             : () => Navigator.push(
@@ -1104,36 +1750,48 @@ class _AdminClientePageState extends State<AdminClientePage> {
                             : x.orden == 1
                             ? '#${x.codigo} · 1.er préstamo'
                             : '#${x.codigo}',
-                        style: TextStyle(fontWeight: FontWeight.w700),
+                        style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
-                      Text(
-                        fechas,
-                        style: TextStyle(
-                          color: CrediColors.muted,
-                          fontSize: 12,
+                      if (fechas.isNotEmpty)
+                        Text(
+                          fechas,
+                          style: TextStyle(
+                            color: CrediColors.muted,
+                            fontSize: 12,
+                          ),
                         ),
-                      ),
                     ],
                   ),
                 ),
-                SizedBox(width: 8),
+                const SizedBox(width: 8),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
                       soles(x.saldo),
-                      style: TextStyle(fontWeight: FontWeight.w800),
+                      style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
-                    SizedBox(height: 2),
+                    const SizedBox(height: 4),
                     ChipEstado(texto: x.estado.toUpperCase()),
+                    if (atrasado) ...[
+                      const SizedBox(height: 4),
+                      const ChipEstado(texto: 'CON RETRASO'),
+                    ] else if (x.estado.toLowerCase() == 'activo') ...[
+                      const SizedBox(height: 4),
+                      const ChipEstado(texto: 'AL DÍA'),
+                    ],
                   ],
                 ),
                 Icon(Icons.chevron_right, color: CrediColors.muted),
               ],
             ),
+            if (x.cuotas > 0) ...[
+              const SizedBox(height: 10),
+              BarraAvance(pagadas: x.pagadas, total: x.cuotas),
+            ],
             if (segundo)
               Padding(
-                padding: EdgeInsets.only(top: 8),
+                padding: const EdgeInsets.only(top: 8),
                 child: Text(
                   'Observación: segundo préstamo vigente de este cliente con ${c.prestamista}.',
                   style: TextStyle(
@@ -1145,7 +1803,7 @@ class _AdminClientePageState extends State<AdminClientePage> {
               ),
             ...x.observaciones.map(
               (o) => Padding(
-                padding: EdgeInsets.only(top: 6),
+                padding: const EdgeInsets.only(top: 6),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1154,7 +1812,7 @@ class _AdminClientePageState extends State<AdminClientePage> {
                       size: 16,
                       color: CrediColors.muted,
                     ),
-                    SizedBox(width: 6),
+                    const SizedBox(width: 6),
                     Expanded(
                       child: Text(
                         '${c.prestamista}: ${o.texto}${o.fecha.isEmpty ? '' : ' (${o.fecha})'}',
@@ -1175,40 +1833,352 @@ class _AdminClientePageState extends State<AdminClientePage> {
   }
 
   Widget _filaPago(PagoAdmin g) {
+    final retraso = g.conRetraso;
+    final etiqueta = retraso == null
+        ? 'NO COMPARABLE'
+        : (retraso ? 'CON RETRASO' : 'AL DÍA');
+    final color = retraso == true
+        ? _rojo
+        : (retraso == false ? CrediColors.verde : CrediColors.azul);
+    final fondo = retraso == true
+        ? _rojoSuave
+        : (retraso == false ? CrediColors.verdeSuave : CrediColors.azulSuave);
     return Padding(
-      padding: EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: 8),
       child: Tarjeta(
+        franja: color,
+        color: fondo.withValues(alpha: 0.35),
         child: Row(
           children: [
             CircleAvatar(
               radius: 18,
-              backgroundColor: CrediColors.verdeSuave,
+              backgroundColor: fondo,
               child: Icon(
-                Icons.payments_outlined,
+                retraso == true
+                    ? Icons.schedule
+                    : (retraso == false
+                          ? Icons.check_circle_outline
+                          : Icons.payments_outlined),
                 size: 18,
-                color: CrediColors.verde,
+                color: color,
               ),
             ),
-            SizedBox(width: 10),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Cuota ${g.cuota} · préstamo #${g.codigo}',
-                    style: TextStyle(fontWeight: FontWeight.w700),
+                    g.observacion.isEmpty
+                        ? 'Cuota ${g.cuota} · préstamo #${g.codigo}'
+                        : g.observacion,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
+                  const SizedBox(height: 4),
                   Text(
-                    '${g.fecha} · cobrado por ${c.prestamista}${g.observacion.isEmpty ? '' : ' · ${g.observacion}'}',
+                    [
+                      g.fecha,
+                      '#${g.codigo}',
+                      'Cuota ${g.cuota}',
+                      'cobrado por ${c.prestamista}',
+                    ].join(' · '),
                     style: TextStyle(color: CrediColors.muted, fontSize: 12),
                   ),
+                  const SizedBox(height: 6),
+                  ChipEstado(texto: etiqueta),
                 ],
               ),
             ),
-            SizedBox(width: 8),
-            Text(soles(g.monto), style: TextStyle(fontWeight: FontWeight.w800)),
+            const SizedBox(width: 8),
+            Text(soles(g.monto), style: const TextStyle(fontWeight: FontWeight.w800)),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _tabDatos(Prestamista? dueno) {
+    return RefreshIndicator(
+      color: CrediColors.vino,
+      onRefresh: _refrescar,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+        children: [
+          if (c.enSegundoPrestamo)
+            _Aviso(
+              texto:
+                  'Observación: este cliente ya va por su SEGUNDO préstamo vigente con ${c.prestamista}. Es el máximo permitido.',
+              icono: Icons.warning_amber_rounded,
+              colorAviso: _ambar,
+              fondoAviso: _ambarSuave,
+            ),
+          Tarjeta(
+            franja: _verificacion == 'verificado'
+                ? CrediColors.verde
+                : (_verificacion == 'rechazado'
+                      ? CrediColors.rojo
+                      : CrediColors.ambar),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    AvatarIni(texto: c.iniciales, radio: 24),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            c.nombre,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 16,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          ChipEstado(texto: _etiquetaVerificacion(_verificacion)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  _detalleVerificacion(_verificacion),
+                  style: TextStyle(
+                    color: CrediColors.muted,
+                    fontSize: 12,
+                    height: 1.3,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _celda(
+                        'Documento',
+                        c.documento.isEmpty
+                            ? '—'
+                            : etiquetaDocumento(c.documento),
+                      ),
+                    ),
+                    Expanded(child: _celda('Celular', c.telefono)),
+                  ],
+                ),
+                Row(
+                  children: [
+                    Expanded(child: _celda('Dirección', c.direccion)),
+                    Expanded(child: _celda('Prestamista', c.prestamista)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: c.telefono.isEmpty
+                      ? null
+                      : () => abrirWhatsapp(
+                          context,
+                          c.telefono,
+                          _mensajeWhatsapp(),
+                        ),
+                  icon: const Icon(Icons.chat_outlined, size: 18),
+                  label: const Text('WhatsApp'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: c.telefono.isEmpty
+                      ? null
+                      : () => llamarCliente(context, c.telefono),
+                  icon: const Icon(Icons.call_outlined, size: 18),
+                  label: const Text('Llamar'),
+                ),
+              ),
+            ],
+          ),
+          if (dueno != null) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => AdminPrestamistaPage(p: dueno),
+                ),
+              ),
+              icon: const Icon(Icons.badge_outlined, size: 18),
+              label: const Text('Ver prestamista'),
+            ),
+          ],
+          _BloqueDocumento(
+            c: c,
+            estado: _verificacion,
+            onCambio: (nuevo) => setState(() => _verificacion = nuevo),
+          ),
+          _BloqueDeclaracionAdmin(c: c),
+          const _Titulo('Resumen'),
+          CuadriculaAdaptable(
+            proporcion: 1.6,
+            altoMinimo: 100,
+            children: [
+              _Kpi(
+                icono: Icons.credit_card,
+                valor: '${c.prestamos}',
+                etiqueta: 'Préstamos en total',
+              ),
+              _Kpi(
+                icono: Icons.timelapse,
+                valor: '${c.prestamosActivos} de $maximoPrestamosPorCliente',
+                etiqueta: 'Vigentes (máximo $maximoPrestamosPorCliente)',
+                colorValor: c.enSegundoPrestamo ? _ambar : null,
+              ),
+              _Kpi(
+                icono: Icons.savings_outlined,
+                valor: soles(c.saldo),
+                etiqueta: 'Saldo por cobrar',
+              ),
+              _Kpi(
+                icono: Icons.warning_amber_rounded,
+                valor: '${c.cuotasVencidas}',
+                etiqueta: 'Cuotas vencidas',
+                colorValor: c.cuotasVencidas > 0 ? _rojo : CrediColors.verde,
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          OutlinedButton.icon(
+            onPressed: _borrando ? null : _eliminarCliente,
+            icon: Icon(Icons.delete_outline, color: _rojo),
+            label: Text('Eliminar cliente', style: TextStyle(color: _rojo)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tabPrestamos() {
+    return RefreshIndicator(
+      color: CrediColors.vino,
+      onRefresh: _refrescar,
+      child: FutureBuilder<HistorialClienteAdmin>(
+        future: _historial,
+        builder: (context, snap) {
+          if (snap.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snap.hasError) {
+            return ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(16),
+              children: [
+                _Aviso(
+                  texto: mensajeErrorAdmin(snap.error!),
+                  icono: Icons.error_outline,
+                  colorAviso: _rojo,
+                  fondoAviso: _rojoSuave,
+                  accion: 'Reintentar',
+                  onTap: () => setState(
+                    () => _historial = adminStore.historialDe(c),
+                  ),
+                ),
+              ],
+            );
+          }
+          final prestamos = snap.data?.prestamos ?? const <PrestamoAdmin>[];
+          if (prestamos.isEmpty) {
+            return ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(16),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 40),
+                  child: Center(
+                    child: Text(
+                      'Este cliente aún no tiene préstamos',
+                      style: TextStyle(color: CrediColors.muted),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          }
+          return ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+            children: [
+              Text(
+                '${prestamos.length} préstamo${prestamos.length == 1 ? '' : 's'} · ${c.prestamista}',
+                style: TextStyle(color: CrediColors.muted, fontSize: 13),
+              ),
+              const SizedBox(height: 10),
+              ...prestamos.map(_filaPrestamo),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _tabHistorial() {
+    return RefreshIndicator(
+      color: CrediColors.vino,
+      onRefresh: _refrescar,
+      child: FutureBuilder<HistorialClienteAdmin>(
+        future: _historial,
+        builder: (context, snap) {
+          if (snap.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snap.hasError) {
+            return ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(16),
+              children: [
+                _Aviso(
+                  texto: mensajeErrorAdmin(snap.error!),
+                  icono: Icons.error_outline,
+                  colorAviso: _rojo,
+                  fondoAviso: _rojoSuave,
+                  accion: 'Reintentar',
+                  onTap: () => setState(
+                    () => _historial = adminStore.historialDe(c),
+                  ),
+                ),
+              ],
+            );
+          }
+          final pagos = snap.data?.pagos ?? const <PagoAdmin>[];
+          if (pagos.isEmpty) {
+            return ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(16),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 40),
+                  child: Center(
+                    child: Text(
+                      'Todavía no hay pagos anotados',
+                      style: TextStyle(color: CrediColors.muted),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          }
+          return ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+            children: pagos.map(_filaPago).toList(),
+          );
+        },
       ),
     );
   }
@@ -1217,181 +2187,47 @@ class _AdminClientePageState extends State<AdminClientePage> {
   Widget build(BuildContext context) {
     final dueno = _dueno;
     return Scaffold(
-      appBar: barra('Cliente'),
-      body: RefreshIndicator(
-        color: CrediColors.vino,
-        onRefresh: () async {
-          setState(() => _historial = adminStore.historialDe(c));
-          await _historial;
-        },
-        child: ListView(
-          physics: AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(16, 8, 16, 24),
-          children: [
-            Center(child: AvatarIni(texto: c.iniciales, radio: 36)),
-            SizedBox(height: 10),
-            Center(
-              child: Text(
-                c.nombre,
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-              ),
+      appBar: AppBar(
+        elevation: 0,
+        centerTitle: true,
+        title: Text(
+          c.nombre,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+        ),
+        bottom: TabBar(
+          controller: _tabs,
+          labelColor: CrediColors.vino,
+          unselectedLabelColor: CrediColors.muted,
+          indicatorColor: CrediColors.vino,
+          indicatorWeight: 3,
+          labelStyle: const TextStyle(
+            fontWeight: FontWeight.w700,
+            fontSize: 12,
+          ),
+          tabs: const [
+            Tab(icon: Icon(Icons.badge_outlined), text: 'Datos'),
+            Tab(
+              icon: Icon(Icons.account_balance_wallet_outlined),
+              text: 'Préstamos',
             ),
-            SizedBox(height: 16),
-            if (c.enSegundoPrestamo)
-              _Aviso(
-                texto:
-                    'Observación: este cliente ya va por su SEGUNDO préstamo vigente con ${c.prestamista}. Es el máximo permitido: no puede tener un tercero hasta terminar de pagar uno.',
-                icono: Icons.warning_amber_rounded,
-                colorAviso: _ambar,
-                fondoAviso: _ambarSuave,
-              ),
-            Tarjeta(
-              child: Column(
-                children: [
-                  _dato(Icons.badge_outlined, 'Documento', c.documento),
-                  _dato(Icons.phone_outlined, 'Celular', c.telefono),
-                  _dato(Icons.home_outlined, 'Dirección', c.direccion),
-                  _dato(
-                    Icons.person_outline,
-                    'Prestamista',
-                    c.prestamista,
-                    ultimo: true,
-                  ),
-                ],
-              ),
-            ),
-            SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: c.telefono.isEmpty
-                        ? null
-                        : () => llamarCliente(context, c.telefono),
-                    icon: Icon(Icons.call_outlined, size: 18),
-                    label: Text('Llamar'),
-                  ),
-                ),
-                if (dueno != null) ...[
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => AdminPrestamistaPage(p: dueno),
-                        ),
-                      ),
-                      icon: Icon(Icons.badge_outlined, size: 18),
-                      label: Text('Ver prestamista'),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-            _BloqueDocumento(
-              c: c,
-              estado: _verificacion,
-              onCambio: (nuevo) => setState(() => _verificacion = nuevo),
-            ),
-            _Titulo('Resumen'),
-            CuadriculaAdaptable(
-              proporcion: 1.6,
-              altoMinimo: 100,
-              children: [
-                _Kpi(
-                  icono: Icons.credit_card,
-                  valor: '${c.prestamos}',
-                  etiqueta: 'Préstamos en total',
-                ),
-                _Kpi(
-                  icono: Icons.timelapse,
-                  valor: '${c.prestamosActivos} de $maximoPrestamosPorCliente',
-                  etiqueta: 'Vigentes (máximo $maximoPrestamosPorCliente)',
-                  colorValor: c.enSegundoPrestamo ? _ambar : null,
-                ),
-                _Kpi(
-                  icono: Icons.savings_outlined,
-                  valor: soles(c.saldo),
-                  etiqueta: 'Saldo por cobrar',
-                ),
-                _Kpi(
-                  icono: Icons.warning_amber_rounded,
-                  valor: '${c.cuotasVencidas}',
-                  etiqueta: 'Cuotas vencidas',
-                  colorValor: c.cuotasVencidas > 0 ? _rojo : CrediColors.verde,
-                ),
-              ],
-            ),
-            FutureBuilder<HistorialClienteAdmin>(
-              future: _historial,
-              builder: (context, snap) {
-                if (snap.connectionState != ConnectionState.done) {
-                  return Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Center(child: CircularProgressIndicator()),
-                  );
-                }
-                if (snap.hasError) {
-                  return Padding(
-                    padding: EdgeInsets.only(top: 18),
-                    child: _Aviso(
-                      texto: mensajeErrorAdmin(snap.error!),
-                      icono: Icons.error_outline,
-                      colorAviso: _rojo,
-                      fondoAviso: _rojoSuave,
-                      accion: 'Reintentar',
-                      onTap: () => setState(
-                        () => _historial = adminStore.historialDe(c),
-                      ),
-                    ),
-                  );
-                }
-                final h = snap.data ?? HistorialClienteAdmin();
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _Titulo('Préstamos de ${c.prestamista}'),
-                    if (h.prestamos.isEmpty)
-                      Padding(
-                        padding: EdgeInsets.symmetric(vertical: 16),
-                        child: Center(
-                          child: Text(
-                            'Este cliente aún no tiene préstamos',
-                            style: TextStyle(color: CrediColors.muted),
-                          ),
-                        ),
-                      ),
-                    ...h.prestamos.map(_filaPrestamo),
-                    _Titulo('Historial de pagos'),
-                    if (h.pagos.isEmpty)
-                      Padding(
-                        padding: EdgeInsets.symmetric(vertical: 16),
-                        child: Center(
-                          child: Text(
-                            'Todavía no hay pagos anotados',
-                            style: TextStyle(color: CrediColors.muted),
-                          ),
-                        ),
-                      ),
-                    ...h.pagos.map(_filaPago),
-                  ],
-                );
-              },
-            ),
-            SizedBox(height: 24),
-            OutlinedButton.icon(
-              onPressed: _borrando ? null : _eliminarCliente,
-              icon: Icon(Icons.delete_outline, color: _rojo),
-              label: Text('Eliminar cliente', style: TextStyle(color: _rojo)),
-            ),
+            Tab(icon: Icon(Icons.receipt_long_outlined), text: 'Historial'),
           ],
         ),
+      ),
+      body: TabBarView(
+        controller: _tabs,
+        children: [
+          _tabDatos(dueno),
+          _tabPrestamos(),
+          _tabHistorial(),
+        ],
       ),
     );
   }
 }
+
 
 // ---------------------------------------------------------------------------
 // 2.1 Detalle del prestamista
@@ -1546,7 +2382,11 @@ class _AdminPrestamistaPageState extends State<AdminPrestamistaPage> {
               _prestamos = adminStore.detalle(p);
               _clientes = adminStore.clientesDe(p);
             });
-            await _prestamos;
+            await Future.wait([
+              _prestamos,
+              _clientes,
+              adminStore.cargarIndicadores(),
+            ]);
           },
           child: ListView(
             physics: AlwaysScrollableScrollPhysics(),
@@ -1578,34 +2418,78 @@ class _AdminPrestamistaPageState extends State<AdminPrestamistaPage> {
                 ),
               ),
               _Titulo('Cartera'),
-              CuadriculaAdaptable(
-                proporcion: 1.6,
-                altoMinimo: 100,
-                children: [
-                  _Kpi(
-                    icono: Icons.people_outline,
-                    valor: '${p.clientes}',
-                    etiqueta: 'Clientes',
-                  ),
-                  _Kpi(
-                    icono: Icons.credit_card,
-                    valor: '${p.prestamosActivos}',
-                    etiqueta: 'Préstamos activos',
-                  ),
-                  _Kpi(
-                    icono: Icons.account_balance_wallet_outlined,
-                    valor: soles(p.montoColocado),
-                    etiqueta: 'Monto colocado',
-                  ),
-                  _Kpi(
-                    icono: Icons.warning_amber_rounded,
-                    valor: '${p.cuotasVencidas}',
-                    etiqueta: 'Cuotas vencidas',
-                    colorValor: p.cuotasVencidas > 0
-                        ? _rojo
-                        : CrediColors.verde,
-                  ),
-                ],
+              Builder(
+                builder: (context) {
+                  final i = adminStore.indicadoresCartera.dePrestamista(p.id);
+                  final enCurso = i?.creditosEnCurso ?? p.prestamosActivos;
+                  final vencidas = i?.cuotasVencidas ?? p.cuotasVencidas;
+                  final mora = i?.montoEnMora ?? 0;
+                  final letras =
+                      (i?.letrasATiempo ?? 0) + (i?.letrasConRetraso ?? 0);
+                  return CuadriculaAdaptable(
+                    proporcion: 1.6,
+                    altoMinimo: 100,
+                    children: [
+                      _Kpi(
+                        icono: Icons.people_outline,
+                        valor: '${i?.clientes ?? p.clientes}',
+                        etiqueta: 'Clientes',
+                      ),
+                      _Kpi(
+                        icono: Icons.credit_card,
+                        valor: '$enCurso',
+                        etiqueta: 'En curso',
+                      ),
+                      _Kpi(
+                        icono: Icons.account_balance_wallet_outlined,
+                        valor: soles(i?.montoColocado ?? p.montoColocado),
+                        etiqueta: 'Monto colocado',
+                      ),
+                      _Kpi(
+                        icono: Icons.warning_amber_rounded,
+                        valor: '$vencidas',
+                        etiqueta: 'Cuotas vencidas',
+                        colorValor: vencidas > 0 ? _rojo : CrediColors.verde,
+                      ),
+                      _Kpi(
+                        icono: Icons.money_off_csred_outlined,
+                        valor: soles(mora),
+                        etiqueta: 'Monto en mora',
+                        colorValor: mora > 0 ? _rojo : CrediColors.verde,
+                      ),
+                      _Kpi(
+                        icono: Icons.check_circle_outline,
+                        valor: '${i?.creditosAlDia ?? '—'}',
+                        etiqueta: 'Al día',
+                      ),
+                      _Kpi(
+                        icono: Icons.schedule_outlined,
+                        valor: letras == 0
+                            ? '—'
+                            : '${i!.porcentajePuntualidad.toStringAsFixed(0)}%',
+                        etiqueta: 'Puntualidad',
+                      ),
+                      _Kpi(
+                        icono: Icons.today_outlined,
+                        valor: soles(i?.porCobrarHoy ?? 0),
+                        etiqueta: 'Por cobrar hoy',
+                      ),
+                      _Kpi(
+                        icono: Icons.thumb_up_alt_outlined,
+                        valor: '${i?.letrasATiempo ?? 0}',
+                        etiqueta: 'Letras a tiempo',
+                      ),
+                      _Kpi(
+                        icono: Icons.thumb_down_alt_outlined,
+                        valor: '${i?.letrasConRetraso ?? 0}',
+                        etiqueta: 'Letras con retraso',
+                        colorValor: (i?.letrasConRetraso ?? 0) > 0
+                            ? _rojo
+                            : CrediColors.verde,
+                      ),
+                    ],
+                  );
+                },
               ),
               _Titulo('Acciones'),
               _accion(
@@ -2042,7 +2926,7 @@ class _AdminCronogramaPageState extends State<AdminCronogramaPage> {
 }
 
 // ---------------------------------------------------------------------------
-// 3. Reportes
+// 3. Cartera e indicadores
 // ---------------------------------------------------------------------------
 
 class AdminReportesPage extends StatelessWidget {
@@ -2052,65 +2936,205 @@ class AdminReportesPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = adminStore;
     final estado = _estadoCarga();
+    final i = s.indicadoresCartera;
+    final letras = i.letrasATiempo + i.letrasConRetraso;
     final activos = s.contar(EstadoPrestamista.activo);
     final suspendidos = s.contar(EstadoPrestamista.suspendido);
-    final total = s.prestamistas.length;
-    final ranking = s.rankingColocado.take(8).toList();
-    final maximo = ranking.isEmpty ? 1.0 : ranking.first.montoColocado;
+    final totalCuentas = s.prestamistas.length;
+    final ranking = [...i.porPrestamista]
+      ..sort((a, b) {
+        final porMora = b.montoEnMora.compareTo(a.montoEnMora);
+        if (porMora != 0) return porMora;
+        return b.montoColocado.compareTo(a.montoColocado);
+      });
 
     return SafeArea(
       child: RefreshIndicator(
         color: CrediColors.vino,
-        onRefresh: s.cargar,
+        onRefresh: () async {
+          await s.cargar();
+        },
         child: ListView(
-          physics: AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(16, 12, 16, 24),
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
-            Center(
+            const Center(
               child: Text(
-                'Reportes',
+                'Cartera e indicadores',
                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
               ),
             ),
-            SizedBox(height: 12),
-            ?estado,
-            if (estado == null) ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: _Kpi(
-                      icono: Icons.north_east,
-                      valor: soles(s.montoColocado),
-                      etiqueta: 'Monto colocado',
-                    ),
-                  ),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: _Kpi(
-                      icono: Icons.credit_card,
-                      valor: '${s.prestamosActivos}',
-                      etiqueta: 'Préstamos activos',
-                    ),
-                  ),
-                ],
+            const SizedBox(height: 4),
+            Center(
+              child: Text(
+                'Vista de todos los prestamistas para decidir supervisión',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: CrediColors.muted, height: 1.35),
               ),
-              _Titulo('Estado de los prestamistas'),
-              Tarjeta(
+            ),
+            const SizedBox(height: 12),
+            ?estado,
+            if (s.errorIndicadores != null)
+              _Aviso(
+                texto: s.errorIndicadores!,
+                icono: Icons.error_outline,
+                colorAviso: _rojo,
+                fondoAviso: _rojoSuave,
+                accion: 'Reintentar',
+                onTap: () => s.cargarIndicadores(),
+              ),
+            if (estado == null) ...[
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: CrediColors.vinoOscuro,
+                  borderRadius: BorderRadius.circular(20),
+                ),
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _barraEstado('Activos', activos, total, CrediColors.verde),
-                    SizedBox(height: 12),
-                    _barraEstado('Suspendidos', suspendidos, total, _ambar),
+                    const Text(
+                      'Monto en mora',
+                      style: TextStyle(color: Colors.white70),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      soles(i.montoEnMora),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 32,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '${i.cuotasVencidas} cuotas vencidas · ${i.clientesEnMora} clientes en mora',
+                      style: const TextStyle(color: Colors.white70, fontSize: 12),
+                    ),
                   ],
                 ),
               ),
-              _Titulo('Monto colocado por prestamista'),
+              const SizedBox(height: 12),
+              CuadriculaAdaptable(
+                proporcion: 1.45,
+                altoMinimo: 100,
+                children: [
+                  _Kpi(
+                    icono: Icons.credit_card,
+                    valor: '${i.creditosEnCurso}',
+                    etiqueta: 'Créditos en curso',
+                  ),
+                  _Kpi(
+                    icono: Icons.check_circle_outline,
+                    valor: '${i.creditosAlDia}',
+                    etiqueta: 'Al día',
+                  ),
+                  _Kpi(
+                    icono: Icons.warning_amber_rounded,
+                    valor: '${i.creditosEnAtraso}',
+                    etiqueta: 'Con atraso',
+                    colorValor: i.creditosEnAtraso > 0
+                        ? _rojo
+                        : CrediColors.verde,
+                  ),
+                  _Kpi(
+                    icono: Icons.schedule_outlined,
+                    valor: letras == 0
+                        ? '—'
+                        : '${i.porcentajePuntualidad.toStringAsFixed(0)}%',
+                    etiqueta: 'Puntualidad',
+                  ),
+                  _Kpi(
+                    icono: Icons.thumb_up_alt_outlined,
+                    valor: '${i.letrasATiempo}',
+                    etiqueta: 'Letras a tiempo',
+                  ),
+                  _Kpi(
+                    icono: Icons.thumb_down_alt_outlined,
+                    valor: '${i.letrasConRetraso}',
+                    etiqueta: 'Letras con retraso',
+                    colorValor: i.letrasConRetraso > 0
+                        ? _rojo
+                        : CrediColors.verde,
+                  ),
+                  _Kpi(
+                    icono: Icons.today_outlined,
+                    valor: soles(i.porCobrarHoy),
+                    etiqueta: 'Por cobrar hoy',
+                  ),
+                  _Kpi(
+                    icono: Icons.calendar_month_outlined,
+                    valor: soles(i.cobradoMes),
+                    etiqueta: 'Cobrado este mes',
+                  ),
+                  _Kpi(
+                    icono: Icons.account_balance_wallet_outlined,
+                    valor: soles(
+                      i.montoColocado > 0 ? i.montoColocado : s.montoColocado,
+                    ),
+                    etiqueta: 'Monto colocado',
+                  ),
+                  _Kpi(
+                    icono: Icons.people_outline,
+                    valor: '${i.clientes > 0 ? i.clientes : s.totalClientes}',
+                    etiqueta: 'Clientes',
+                  ),
+                ],
+              ),
+              _Titulo('Cuentas de prestamistas'),
               Tarjeta(
                 child: Column(
-                  children: ranking.map((p) {
-                    final pct = maximo <= 0 ? 0.0 : (p.montoColocado / maximo);
-                    return Padding(
-                      padding: EdgeInsets.only(bottom: 12),
+                  children: [
+                    _barraEstado(
+                      'Activos',
+                      activos,
+                      totalCuentas,
+                      CrediColors.verde,
+                    ),
+                    const SizedBox(height: 12),
+                    _barraEstado(
+                      'Suspendidos',
+                      suspendidos,
+                      totalCuentas,
+                      _ambar,
+                    ),
+                  ],
+                ),
+              ),
+              const _Titulo('Por prestamista'),
+              if (ranking.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: Center(
+                    child: Text(
+                      s.errorIndicadores == null
+                          ? 'Aún no hay indicadores por prestamista'
+                          : 'No se pudieron cargar los indicadores',
+                      style: TextStyle(color: CrediColors.muted),
+                    ),
+                  ),
+                )
+              else
+                ...ranking.map((ind) {
+                  Prestamista? cuenta;
+                  for (final p in s.prestamistas) {
+                    if (p.id == ind.id) {
+                      cuenta = p;
+                      break;
+                    }
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Tarjeta(
+                      onTap: cuenta == null
+                          ? null
+                          : () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    AdminPrestamistaPage(p: cuenta!),
+                              ),
+                            ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -2118,58 +3142,66 @@ class AdminReportesPage extends StatelessWidget {
                             children: [
                               Expanded(
                                 child: Text(
-                                  p.nombre,
+                                  ind.nombre,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                  ),
                                 ),
                               ),
                               Text(
-                                soles(p.montoColocado),
-                                style: TextStyle(fontWeight: FontWeight.w800),
+                                (ind.letrasATiempo + ind.letrasConRetraso) == 0
+                                    ? '—'
+                                    : '${ind.porcentajePuntualidad.toStringAsFixed(0)}% puntual',
+                                style: TextStyle(
+                                  color: CrediColors.muted,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12,
+                                ),
                               ),
                             ],
                           ),
-                          SizedBox(height: 6),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(6),
-                            child: LinearProgressIndicator(
-                              value: pct.clamp(0.0, 1.0),
-                              minHeight: 10,
-                              backgroundColor: CrediColors.superficieAlt,
-                              color: CrediColors.vino,
-                            ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 4,
+                            children: [
+                              Text(
+                                '${ind.creditosEnCurso} en curso',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              Text(
+                                '${ind.cuotasVencidas} vencidas',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: ind.cuotasVencidas > 0
+                                      ? _rojo
+                                      : CrediColors.muted,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                'Mora ${soles(ind.montoEnMora)}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: ind.montoEnMora > 0
+                                      ? _rojo
+                                      : CrediColors.muted,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                'Colocado ${soles(ind.montoColocado)}',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ],
                           ),
                         ],
                       ),
-                    );
-                  }).toList(),
-                ),
-              ),
-              const _Titulo('Cuotas vencidas por prestamista'),
-              if (s.conVencidas.isEmpty)
-                Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  child: Center(
-                    child: Text(
-                      'No hay cuotas vencidas',
-                      style: TextStyle(color: CrediColors.muted),
                     ),
-                  ),
-                ),
-              ...s.conVencidas.map(
-                (p) => _FilaPrestamista(
-                  p: p,
-                  extra: Text(
-                    '${p.cuotasVencidas}',
-                    style: TextStyle(
-                      color: _rojo,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 16,
-                    ),
-                  ),
-                ),
-              ),
+                  );
+                }),
             ],
           ],
         ),
@@ -2200,7 +3232,7 @@ class AdminReportesPage extends StatelessWidget {
         ClipRRect(
           borderRadius: BorderRadius.circular(6),
           child: LinearProgressIndicator(
-            value: pct,
+            value: pct.clamp(0.0, 1.0),
             minHeight: 10,
             backgroundColor: CrediColors.superficieAlt,
             color: color,
@@ -2957,6 +3989,97 @@ class _BloqueDocumentoState extends State<_BloqueDocumento> {
               if (_guardando) LinearProgressIndicator(minHeight: 2),
             ],
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _BloqueDeclaracionAdmin extends StatefulWidget {
+  const _BloqueDeclaracionAdmin({required this.c});
+
+  final ClienteAdmin c;
+
+  @override
+  State<_BloqueDeclaracionAdmin> createState() =>
+      _BloqueDeclaracionAdminState();
+}
+
+class _BloqueDeclaracionAdminState extends State<_BloqueDeclaracionAdmin> {
+  late Future<DeclaracionJuradaGuardada?> _futuro =
+      leerDeclaracionJuradaAdmin(widget.c.id);
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _Titulo('Declaración jurada'),
+        FutureBuilder<DeclaracionJuradaGuardada?>(
+          future: _futuro,
+          builder: (context, snap) {
+            if (snap.connectionState != ConnectionState.done) {
+              return const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: LinearProgressIndicator(minHeight: 2),
+              );
+            }
+            if (snap.hasError) {
+              return _Aviso(
+                texto: mensajeErrorAdmin(snap.error!),
+                icono: Icons.error_outline,
+                colorAviso: _rojo,
+                fondoAviso: _rojoSuave,
+                accion: 'Reintentar',
+                onTap: () => setState(
+                  () => _futuro = leerDeclaracionJuradaAdmin(widget.c.id),
+                ),
+              );
+            }
+            final doc = snap.data;
+            if (doc == null || !doc.tienePdf) {
+              return Tarjeta(
+                franja: _ambar,
+                child: Text(
+                  'Este cliente todavía no tiene el PDF firmado de la declaración jurada.',
+                  style: TextStyle(
+                    color: CrediColors.muted,
+                    height: 1.35,
+                  ),
+                ),
+              );
+            }
+            return Tarjeta(
+              franja: CrediColors.verde,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'PDF firmado (solo lectura)',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  if (doc.creadoEn.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Cargado: ${doc.creadoEn}',
+                      style: TextStyle(
+                        color: CrediColors.muted,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  FotoGuardada(
+                    bytes: doc.bytesPdf,
+                    titulo: 'Declaración jurada firmada',
+                    nombreArchivo:
+                        'crediapp-declaracion-admin-${widget.c.id}',
+                    alto: 260,
+                  ),
+                ],
+              ),
+            );
+          },
         ),
       ],
     );

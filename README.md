@@ -27,7 +27,8 @@ solo el administrador (los prestamistas no pueden borrar la suya).
 - Anotaciones que quedan pendientes y se suben cuando vuelve la conexión.
 
 **Administrador**
-- Panel con totales, alertas y cuotas vencidas.
+- Dashboard de decisión: gráficos (cobrado por mes, puntualidad, mora y colocado), alertas y ranking de riesgo.
+- Cartera e indicadores: créditos en curso, mora, letras a tiempo/con retraso y KPIs por prestamista.
 - Prestamistas: suspender, reactivar, eliminar la cuenta o editar su nombre y teléfono (por ejemplo, si la cuenta pasa a otra persona).
 - Clientes de cualquier prestamista: puede eliminar cualquiera. Si el cliente tiene préstamos, se borran también sus cuotas, pagos y comprobantes. Queda en el historial.
 - Clientes de todos los prestamistas, con su cronograma, pagos y capturas de pago.
@@ -156,13 +157,22 @@ Los scripts están en `supabase/`. Se pegan en **SQL Editor** y se pueden volver
 | `actualizacion_v1_10.sql` | Verificación del documento, consentimiento y reglas de préstamos en la base. Ejecutar antes que la v1.11. |
 | `verificacion_documento.sql`, `reglas_prestamos.sql` | Las dos partes de `actualizacion_v1_10.sql`, por separado (verificación primero). |
 | `actualizacion_v1_7.sql` | Número de préstamo por prestamista, compromiso digital y cronograma del admin. |
-| `clientes_admin.sql`, `historial_cliente_admin.sql`, `cronograma_admin.sql` | Consultas del administrador. |
+| `clientes_admin.sql`, `historial_cliente_admin.sql`, `cronograma_admin.sql` | Consultas del administrador. `historial_cliente_admin.sql` incluye `fecha_vence` en pagos (puntualidad). |
+| `indicadores_admin.sql` | Cartera del administrador: mora, puntualidad y KPIs por prestamista. |
 | `comprobantes_admin.sql`, `comprobantes_pago.sql` | Capturas de pago. |
 | `cuentas_solo_admin.sql` | Solo el administrador elimina cuentas. |
 | `parametros_nube.sql` | Límites del sistema e historial del administrador. |
+| `declaracion_jurada.sql` | PDF firmado de la declaración jurada por cliente + lectura admin. Ejecutar una vez en SQL Editor. |
 
 No ejecutes scripts que reemplacen `es_administrador()`: en el proyecto del equipo esa función
 define quién es administrador y no debe cambiarse.
+
+### Declaración jurada
+
+1. Ejecuta `supabase/declaracion_jurada.sql` en el SQL Editor.
+2. En **nuevo cliente** descarga la declaración (Word), hazla firmar y sube el **PDF firmado** en el mismo formulario. **Sin ese PDF no se da de alta al cliente.**
+3. En la ficha (pestaña Datos) también puedes volver a descargar el Word o reemplazar el PDF. El préstamo sigue bloqueado si faltara el PDF.
+4. El administrador ve el PDF en la ficha del cliente (solo lectura).
 
 ## Pruebas
 
@@ -172,7 +182,8 @@ flutter test
 ```
 
 Las pruebas cubren la lectura de la foto, las reglas de préstamos y recargos, el rol de
-administrador (con un repositorio falso en memoria), el compromiso de pago y el PDF.
+administrador (con un repositorio falso en memoria), el compromiso de pago, el PDF y la
+declaración jurada (validación de descarga y bloqueo de préstamo sin PDF firmado).
 
 ### TDD del curso
 
@@ -211,7 +222,9 @@ lib/
   identidad_api.dart         # consulta mock de identidad (tipo + número)
   documentos_cliente.dart    # fotos del documento
   compromiso*.dart, pdf_compromiso.dart, docx_compromiso.dart  # compromiso de pago
+  declaracion_jurada.dart    # DOCX rellenado + PDF firmado (bloqueo de préstamo)
 supabase/                    # scripts SQL
+assets/plantillas/           # plantilla Word de declaración jurada
 test/                        # pruebas
 ```
 

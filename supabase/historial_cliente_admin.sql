@@ -85,7 +85,8 @@ begin
           coalesce(pr.numero_prestamo::text, upper(right(pr.id::text, 4))) as codigo,
           cu.numero_cuota as cuota,
           coalesce(pa.tipo_movimiento, '') as tipo,
-          coalesce(pa.observacion, '') as observacion
+          coalesce(pa.observacion, '') as observacion,
+          to_char(cu.fecha_vencimiento at time zone 'America/Lima', 'DD/MM/YYYY HH24:MI') as fecha_vence
         from public.pagos pa
         join public.cuotas cu on cu.id = pa.cuota_id
         join public.prestamos pr on pr.id = cu.prestamo_id
