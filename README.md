@@ -52,7 +52,7 @@ Estas reglas se aplican **en la app y también en la base de datos** (triggers d
 Cada cliente nuevo pasa por varias capas gratuitas. Ninguna prueba por sí sola que el documento
 sea auténtico; juntas reducen el riesgo:
 
-1. **Dígito verificador del DNI**: se calcula con el algoritmo del documento y se compara con el que escribe el prestamista.
+1. **Consulta de identidad (mock)**: por tipo y número de documento se obtiene el nombre desde el API Node / tabla `personas`.
 2. **Lectura de la foto (OCR en el teléfono, Google ML Kit)**: la foto debe mostrar el mismo número que se escribió. La foto no sale del teléfono para esta revisión.
    - Si muestra otro número, no se guarda.
    - Si muestra el mismo, el cliente queda **verificado** automáticamente.
@@ -103,6 +103,11 @@ Lo que **no** hay (se declara como mejora futura):
 
 ```bash
 flutter pub get
+```
+
+Modo desarrollo:
+
+```bash
 flutter run
 ```
 
@@ -114,13 +119,39 @@ flutter build apk --release
 
 El APK queda en `build/app/outputs/flutter-apk/app-release.apk`.
 
+## Simulador de identidad (mock RENIEC)
+
+No es RENIEC real. Es un API Node que lee la tabla `personas` en el mismo Supabase
+y autocompleta el nombre en el alta de cliente. Protegido con API key (`x-api-key`).
+
+1. Ejecuta en SQL Editor: `supabase/personas_identidad.sql`.
+2. Configura y levanta el API:
+
+```bash
+cd api-identidad
+cp .env.example .env
+# Usa la misma SUPABASE_URL / SUPABASE_KEY que lib/supabase_auth_service.dart
+npm install
+npm run dev
+```
+
+3. En la app (modo desarrollo), al registrar un cliente usa **Consultar documento**.
+   El emulador Android apunta a `http://10.0.2.2:3001`. En un teléfono físico:
+
+```bash
+flutter run --dart-define=IDENTIDAD_API_URL=http://IP_DE_TU_PC:3001
+```
+
+Detalle del endpoint y datos de prueba: `api-identidad/README.md`.
+
 ## Base de datos (Supabase)
 
 Los scripts están en `supabase/`. Se pegan en **SQL Editor** y se pueden volver a ejecutar.
 
 | Script | Para qué |
 |---|---|
-| `actualizacion_v1_12.sql` | **Lo último**: eliminar clientes (prestamista solo sin préstamos; administrador cualquiera). Ejecutar después de la v1.11. |
+| `personas_identidad.sql` | Catálogo mock de identidad (`personas`) para el API Node. Solo SELECT de filas activas con la publishable key. |
+| `actualizacion_v1_12.sql` | **Lo último de la app**: eliminar clientes (prestamista solo sin préstamos; administrador cualquiera). Ejecutar después de la v1.11. |
 | `actualizacion_v1_11.sql` | El administrador edita nombre y teléfono de un prestamista. Ejecutar después de la v1.10. |
 | `actualizacion_v1_10.sql` | Verificación del documento, consentimiento y reglas de préstamos en la base. Ejecutar antes que la v1.11. |
 | `verificacion_documento.sql`, `reglas_prestamos.sql` | Las dos partes de `actualizacion_v1_10.sql`, por separado (verificación primero). |
@@ -140,9 +171,8 @@ flutter analyze
 flutter test
 ```
 
-Las pruebas cubren la validación del DNI, la lectura de la foto, las reglas de préstamos y
-recargos, el rol de administrador (con un repositorio falso en memoria), el compromiso de pago
-y el PDF.
+Las pruebas cubren la lectura de la foto, las reglas de préstamos y recargos, el rol de
+administrador (con un repositorio falso en memoria), el compromiso de pago y el PDF.
 
 ### TDD del curso
 
@@ -177,8 +207,8 @@ lib/
   data.dart                  # modelos y estado de la app
   recargo.dart               # reglas de préstamos vigentes y recargos
   validaciones.dart          # validaciones de montos, interés y cuotas
-  dni_verificador.dart       # dígito verificador del DNI
   ocr_documento.dart         # lectura de la foto del documento
+  identidad_api.dart         # consulta mock de identidad (tipo + número)
   documentos_cliente.dart    # fotos del documento
   compromiso*.dart, pdf_compromiso.dart, docx_compromiso.dart  # compromiso de pago
 supabase/                    # scripts SQL

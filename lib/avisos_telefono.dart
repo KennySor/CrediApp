@@ -249,70 +249,80 @@ List<AvisoEnHora> avisosDeRecordatorios(
   return salida;
 }
 
-/// Dos avisos por cuota que todavía no cerró el día: a las 8:00 y a la
-/// hora en que se guardó el préstamo. Esa hora solo recuerda.
-/// Sin nombres ni montos. Máximo [porPrestamo] cuotas por préstamo.
+class _LetraDelDia {
+  const _LetraDelDia({
+    required this.prestamo,
+    required this.cuota,
+    required this.dia,
+  });
+
+  final Prestamo prestamo;
+  final Cuota cuota;
+  final DateTime dia;
+}
+
+/// Un solo aviso por día con todas las letras que vencen ese día (a las 8:00).
 List<AvisoEnHora> avisosPorCuota(
   Iterable<Prestamo> prestamos,
   DateTime ahora, {
-  int porPrestamo = 5,
+  Map<String, String> nombresClientes = const {},
 }) {
-  final salida = <AvisoEnHora>[];
+  final hoy = DateTime(ahora.year, ahora.month, ahora.day);
+  final porDia = <DateTime, List<_LetraDelDia>>{};
+
   for (final prestamo in prestamos) {
     if (prestamo.estado == EstadoPrestamo.cancelado ||
         prestamo.estado == EstadoPrestamo.finalizado) {
       continue;
     }
-    final pendientes =
-        prestamo.cuotas.where((c) => c.saldoPendiente > 0.001).toList()
-          ..sort((a, b) => a.numero.compareTo(b.numero));
-    var puestos = 0;
-    for (final cuota in pendientes) {
-      if (puestos >= porPrestamo) break;
+    for (final cuota in prestamo.cuotas) {
+      if (cuota.saldoPendiente <= 0.001) continue;
       final vence = parseFecha(cuota.fecha);
       if (vence == null || plazoCerrado(vence, ahora)) continue;
-      final manana = DateTime(vence.year, vence.month, vence.day, 8);
-      final horaGuardada = vence.hour == 0 && vence.minute == 0
-          ? null
-          : DateTime(
-              vence.year,
-              vence.month,
-              vence.day,
-              vence.hour,
-              vence.minute,
-            );
-      var agregados = 0;
-      if (manana.isAfter(ahora)) {
-        salida.add(
-          AvisoEnHora(
-            id: idDeCuota(prestamo.id, cuota.numero, '8'),
-            cuando: manana,
-            titulo: 'Cuota de hoy',
-            cuerpo: 'Hoy vence una cuota. El plazo cierra al terminar el día.',
-          ),
-        );
-        agregados++;
-      }
-      if (horaGuardada != null &&
-          horaGuardada != manana &&
-          horaGuardada.isAfter(ahora)) {
-        salida.add(
-          AvisoEnHora(
-            id: idDeCuota(prestamo.id, cuota.numero, 'hora'),
-            cuando: horaGuardada,
-            titulo: 'Recordatorio de cuota',
-            cuerpo:
-                'Recordatorio de la hora en que se guardó el préstamo. La cuota vence al terminar el día.',
-          ),
-        );
-        agregados++;
-      }
-      if (agregados > 0) puestos++;
+      final dia = DateTime(vence.year, vence.month, vence.day);
+      porDia
+          .putIfAbsent(dia, () => [])
+          .add(_LetraDelDia(prestamo: prestamo, cuota: cuota, dia: dia));
     }
+  }
+
+  final dias = porDia.keys.toList()..sort();
+  final salida = <AvisoEnHora>[];
+  for (final dia in dias) {
+    final cuando = DateTime(dia.year, dia.month, dia.day, 8);
+    if (!cuando.isAfter(ahora)) continue;
+    final letras = porDia[dia]!
+      ..sort((a, b) {
+        final porCodigo = a.prestamo.codigo.compareTo(b.prestamo.codigo);
+        if (porCodigo != 0) return porCodigo;
+        return a.cuota.numero.compareTo(b.cuota.numero);
+      });
+    final esHoy = dia == hoy;
+    final lineas = letras.map((l) {
+      final nombre =
+          (nombresClientes[l.prestamo.clienteId] ?? 'Cliente').trim();
+      return '$nombre · #${l.prestamo.codigo} · Cuota ${l.cuota.numero}';
+    }).toList();
+    final n = lineas.length;
+    salida.add(
+      AvisoEnHora(
+        id: idDeDiaLetras(dia),
+        cuando: cuando,
+        titulo: esHoy ? 'Letras de hoy' : 'Letras del ${fechaTexto(dia)}',
+        cuerpo: n == 1
+            ? '1 letra: ${lineas.first}'
+            : '$n letras: ${lineas.join('; ')}',
+      ),
+    );
   }
   return salida;
 }
 
+/// Id estable de la notificación diaria de letras (una por fecha).
+int idDeDiaLetras(DateTime dia) =>
+    700000000 + dia.year * 10000 + dia.month * 100 + dia.day;
+
+/// Conservado por compatibilidad con pruebas/códigos antiguos.
 int idDeCuota(String prestamoId, int numero, [String marca = '']) {
   var hash = 0;
   for (final codigo in '$prestamoId:$numero:$marca'.codeUnits) {
@@ -496,6 +506,7 @@ Future<void> programarAvisosTelefono({
   required Iterable<Prestamo> prestamos,
   required int diasAviso,
   Iterable<Recordatorio> recordatorios = const [],
+  Map<String, String> nombresClientes = const {},
   DateTime? ahora,
 }) async {
   if (kIsWeb) return;
@@ -503,10 +514,25 @@ Future<void> programarAvisosTelefono({
     await prepararAvisosTelefono();
     await _plugin.cancelAll();
     final momento = ahora ?? DateTime.now();
+    final detallados = avisosPorCuota(
+      prestamos,
+      momento,
+      nombresClientes: nombresClientes,
+    );
+    final diasConDetalle = {
+      for (final a in detallados)
+        DateTime(a.cuando.year, a.cuando.month, a.cuando.day),
+    };
     final plan = planAvisosTelefono(
       prestamos: prestamos,
       ahora: momento,
       diasAviso: diasAviso,
+    ).where(
+      (a) =>
+          a.tono != TonoAviso.hoy ||
+          !diasConDetalle.contains(
+            DateTime(a.dia.year, a.dia.month, a.dia.day),
+          ),
     );
     final lima = tz.local;
     final modo = await _modoExacto();
@@ -543,7 +569,7 @@ Future<void> programarAvisosTelefono({
       );
     }
     for (final aviso in [
-      ...avisosPorCuota(prestamos, momento),
+      ...detallados,
       ...avisosDeRecordatorios(recordatorios, momento),
     ]) {
       final ahoraReal = DateTime.now();

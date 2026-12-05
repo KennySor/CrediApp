@@ -147,46 +147,68 @@ void main() {
     expect(plan.first.titulo, 'Cuotas vencidas');
   });
 
-  test('Cada cuota futura avisa a la hora exacta en que vence', () {
-    final prestamo = _prestamo(
-      id: 'p9',
+  test('Un solo aviso por día lista todas las letras de ese día', () {
+    final p1 = Prestamo(
+      id: 'p1',
+      codigo: '1',
+      clienteId: 'c1',
+      monto: 1000,
+      tasa: 20,
+      frecuencia: 'Semanal',
+      fecha: '01/12/2026',
       estado: EstadoPrestamo.activo,
       cuotas: [
         Cuota(
           numero: 1,
-          fecha: '02/12/2026 09:00',
-          monto: 100,
-          estado: EstadoCuota.vencida,
-        ),
-        Cuota(
-          numero: 2,
           fecha: '03/12/2026 15:30',
           monto: 100,
           estado: EstadoCuota.pendiente,
         ),
         Cuota(
-          numero: 3,
+          numero: 2,
           fecha: '04/12/2026 15:30',
           monto: 100,
           estado: EstadoCuota.pendiente,
         ),
       ],
     );
-    final avisos = avisosPorCuota([prestamo], DateTime(2026, 12, 2, 12));
+    final p2 = Prestamo(
+      id: 'p2',
+      codigo: '2',
+      clienteId: 'c2',
+      monto: 500,
+      tasa: 10,
+      frecuencia: 'Semanal',
+      fecha: '01/12/2026',
+      estado: EstadoPrestamo.activo,
+      cuotas: [
+        Cuota(
+          numero: 5,
+          fecha: '03/12/2026 10:00',
+          monto: 50,
+          estado: EstadoCuota.pendiente,
+        ),
+      ],
+    );
+    final avisos = avisosPorCuota(
+      [p1, p2],
+      DateTime(2026, 12, 2, 12),
+      nombresClientes: {'c1': 'Juan', 'c2': 'María'},
+    );
 
+    expect(avisos, hasLength(2));
     expect(avisos.map((a) => a.cuando).toList(), [
       DateTime(2026, 12, 3, 8),
-      DateTime(2026, 12, 3, 15, 30),
       DateTime(2026, 12, 4, 8),
-      DateTime(2026, 12, 4, 15, 30),
     ]);
-    expect(avisos.first.titulo, 'Cuota de hoy');
-    expect(avisos.first.cuerpo, contains('terminar el día'));
-    expect(avisos[1].titulo, 'Recordatorio de cuota');
+    expect(avisos.first.titulo, 'Letras del 03/12/2026');
+    expect(avisos.first.cuerpo, startsWith('2 letras:'));
+    expect(avisos.first.cuerpo, contains('Juan · #1 · Cuota 1'));
+    expect(avisos.first.cuerpo, contains('María · #2 · Cuota 5'));
     expect(avisos.first.cuerpo, isNot(contains('100')));
-    expect(avisos.first.id, isNot(avisos.last.id));
-    expect(avisos.first.id, idDeCuota('p9', 2, '8'));
-    expect(avisos[1].id, idDeCuota('p9', 2, 'hora'));
+    expect(avisos.last.cuerpo, startsWith('1 letra:'));
+    expect(avisos.first.id, idDeDiaLetras(DateTime(2026, 12, 3)));
+    expect(avisos.last.id, idDeDiaLetras(DateTime(2026, 12, 4)));
   });
 
   test('La hora del préstamo no cierra el plazo: el día sigue abierto', () {
@@ -205,6 +227,7 @@ void main() {
     final ahora = DateTime(2026, 12, 2, 12);
     expect(plazoCerrado(DateTime(2026, 12, 2, 9), ahora), isFalse);
     expect(plazoCerrado(DateTime(2026, 12, 1, 9), ahora), isTrue);
+    // A las 12 ya pasó la 8:00 del mismo día: no se reprograma ese aviso.
     expect(avisosPorCuota([prestamo], ahora), isEmpty);
     final plan = planAvisosTelefono(
       ahora: ahora,
@@ -215,7 +238,7 @@ void main() {
     expect(plan.single.dia, DateTime(2026, 12, 2));
   });
 
-  test('Un préstamo cancelado no avisa y el tope por préstamo se respeta', () {
+  test('Un préstamo cancelado no avisa; un día genera un solo recordatorio', () {
     final cuotas = [
       for (var i = 1; i <= 10; i++)
         Cuota(
@@ -236,7 +259,9 @@ void main() {
       cuotas: cuotas,
     );
     final avisos = avisosPorCuota([activo, cancelado], DateTime(2026, 12, 2));
+    // 10 días distintos → 10 avisos (uno por día), el cancelado no suma.
     expect(avisos.length, 10);
+    expect(avisos.every((a) => a.cuando.hour == 8), isTrue);
   });
 
   group('Atajos para elegir cuándo suena un recordatorio', () {

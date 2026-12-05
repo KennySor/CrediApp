@@ -19,7 +19,7 @@ const pestanaCobros = 3;
 class MenuLateral extends StatelessWidget {
   const MenuLateral({super.key, required this.irAPestana});
 
-  /// Cambia la pestaña de abajo (Inicio, Clientes, Préstamos, Cobros).
+  /// Cambia la pestaña de abajo (Inicio, Clientes, Préstamos, Calendario).
   final void Function(int) irAPestana;
 
   void _abrir(BuildContext context, Widget Function() pantalla) {
@@ -187,9 +187,9 @@ class MenuLateral extends StatelessWidget {
                     onTap: () => _abrir(context, () => const CuotasPage()),
                   ),
                   _Opcion(
-                    icono: Icons.account_balance_wallet_outlined,
-                    titulo: 'Cobros por periodo',
-                    detalle: 'Lo que cobraste, con Excel',
+                    icono: Icons.calendar_month_outlined,
+                    titulo: 'Calendario',
+                    detalle: 'Cuotas por día, como en Credimas',
                     onTap: () => _pestana(context, pestanaCobros),
                   ),
                   _Opcion(

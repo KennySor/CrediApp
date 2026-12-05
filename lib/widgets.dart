@@ -277,24 +277,35 @@ class ChipEstado extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final atrasado = texto.contains('ATRAS') || texto.contains('VENC');
+    final atrasado =
+        texto.contains('ATRAS') ||
+        texto.contains('VENC') ||
+        texto.contains('RETRAS') ||
+        texto.contains('RECHAZ');
     final pendiente =
         texto.contains('PEND') ||
         texto.contains('PARCIAL') ||
         texto.contains('ABONO');
-    final cancelado = texto.contains('CANCEL') || texto.contains('SIN');
+    final cancelado =
+        texto.contains('CANCEL') ||
+        (texto.contains('SIN') &&
+            !texto.contains('SIN RETRAS') &&
+            !texto.contains('AL DÍA'));
+    final informativo = texto.contains('COMPAR') || texto.contains('INFO');
     final color = atrasado
         ? CrediColors.rojo
         : pendiente
         ? CrediColors.ambar
         : cancelado
         ? CrediColors.azul
+        : informativo
+        ? CrediColors.azul
         : CrediColors.verde;
     final fondo = atrasado
         ? CrediColors.rojoSuave
         : pendiente
         ? CrediColors.ambarSuave
-        : cancelado
+        : cancelado || informativo
         ? CrediColors.azulSuave
         : CrediColors.verdeSuave;
     return Container(

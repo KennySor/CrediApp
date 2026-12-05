@@ -13,7 +13,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:image_picker/image_picker.dart';
 import 'compromiso.dart';
-import 'dni_verificador.dart';
 import 'ocr_documento.dart';
 import 'compromiso_page.dart';
 import 'comprobantes_pago.dart';
@@ -21,6 +20,7 @@ import 'cronograma_preview.dart';
 import 'avisos_telefono.dart';
 import 'cuaderno_local.dart';
 import 'documentos_cliente.dart';
+import 'identidad_api.dart';
 import 'visor_foto.dart';
 import 'recargo.dart';
 import 'validaciones.dart';
@@ -1541,6 +1541,9 @@ Future<void> _refrescarAvisosTelefono() async {
     prestamos: store.prestamos,
     recordatorios: store.recordatorios,
     diasAviso: adminStore.parametros.diasAvisoVencimiento,
+    nombresClientes: {
+      for (final c in store.clientes) c.id: c.nombre,
+    },
   );
 }
 
@@ -1623,9 +1626,9 @@ class _ShellPageState extends State<ShellPage> with WidgetsBindingObserver {
             label: 'Préstamos',
           ),
           NavigationDestination(
-            icon: Icon(Icons.payments_outlined),
-            selectedIcon: Icon(Icons.payments, color: CrediColors.vino),
-            label: 'Cobros',
+            icon: Icon(Icons.calendar_month_outlined),
+            selectedIcon: Icon(Icons.calendar_month, color: CrediColors.vino),
+            label: 'Calendario',
           ),
           NavigationDestination(
             icon: Icon(Icons.menu),
@@ -2740,6 +2743,12 @@ class _FotosClienteState extends State<_FotosCliente> {
     widget.clienteId,
   );
 
+  String _tituloFoto(DocumentoCliente foto, int indice) {
+    if (esPdf(foto.bytes)) return '${foto.etiqueta} PDF';
+    final base = foto.tipo == 'carnet' ? 'Carné' : 'DNI';
+    return '$base ${indice + 1}';
+  }
+
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<List<DocumentoCliente>>(
@@ -2764,41 +2773,43 @@ class _FotosClienteState extends State<_FotosCliente> {
             style: TextStyle(color: CrediColors.muted),
           );
         }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Documento',
-              style: TextStyle(fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 8),
-            ...fotos.asMap().entries.map((entrada) {
-              final foto = entrada.value;
-              final titulo = esPdf(foto.bytes)
-                  ? '${foto.etiqueta} en PDF'
-                  : '${foto.etiqueta} · ${entrada.key == 0 ? 'Cara frontal' : 'Cara posterior'}';
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Tarjeta(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        titulo,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      const SizedBox(height: 8),
-                      FotoGuardada(
-                        bytes: foto.bytes,
-                        titulo: titulo,
-                        nombreArchivo:
-                            'crediapp-${foto.tipo}-${entrada.key + 1}',
-                      ),
-                    ],
+
+        Widget miniatura(DocumentoCliente foto, int indice) {
+          final titulo = _tituloFoto(foto, indice);
+          return Tarjeta(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  titulo,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13,
                   ),
                 ),
-              );
-            }),
+                const SizedBox(height: 6),
+                FotoGuardada(
+                  bytes: foto.bytes,
+                  titulo: titulo,
+                  nombreArchivo: 'crediapp-${foto.tipo}-${indice + 1}',
+                  alto: 120,
+                ),
+              ],
+            ),
+          );
+        }
+
+        if (fotos.length == 1) {
+          return miniatura(fotos.first, 0);
+        }
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var i = 0; i < fotos.length; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              Expanded(child: miniatura(fotos[i], i)),
+            ],
           ],
         );
       },
@@ -2818,7 +2829,6 @@ class ClienteFormPage extends StatefulWidget {
 class _ClienteFormPageState extends State<ClienteFormPage> {
   late final nombre = TextEditingController(text: widget.cliente?.nombre ?? '');
   late final dni = TextEditingController(text: widget.cliente?.dni ?? '');
-  final verificador = TextEditingController();
   late String _tipoDocumento =
       RegExp(r'^\d{8}$').hasMatch(widget.cliente?.dni ?? '12345678')
       ? 'dni'
@@ -2828,6 +2838,8 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
   bool _conteoFotosListo = false;
   bool _eligiendoFoto = false;
   bool _consentimiento = false;
+  bool _identidadConsultada = false;
+  bool _consultandoIdentidad = false;
   late final telefono = TextEditingController(
     text: widget.cliente?.telefono ?? '',
   );
@@ -2914,12 +2926,6 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
     return cupo < 0 ? 0 : cupo;
   }
 
-  @override
-  void dispose() {
-    verificador.dispose();
-    super.dispose();
-  }
-
   bool get editando => widget.cliente != null;
   bool _guardando = false;
   final _form = GlobalKey<FormState>();
@@ -2941,11 +2947,6 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
       (c) => c.dni.toLowerCase() == texto.toLowerCase(),
     );
     return validarNumeroDocumento(_tipoDocumento, texto, repetido: repetido);
-  }
-
-  String? _validarVerificador(String? valor) {
-    if (editando || _tipoDocumento != 'dni') return null;
-    return errorVerificadorDni(dni.text, valor);
   }
 
   String? get _faltaDocumento {
@@ -3009,6 +3010,67 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
 
   String? _validarTelefono(String? valor) => errorCelular(valor);
 
+  void _invalidarConsultaIdentidad() {
+    if (editando ||
+        (!_identidadConsultada &&
+            nombre.text.isEmpty &&
+            telefono.text.isEmpty &&
+            direccion.text.isEmpty)) {
+      return;
+    }
+    setState(() {
+      _identidadConsultada = false;
+      nombre.text = '';
+      telefono.text = '';
+      direccion.text = '';
+    });
+  }
+
+  Future<void> _consultarIdentidad() async {
+    if (editando || _consultandoIdentidad || _guardando) return;
+    final errorDoc = _validarDni(dni.text);
+    if (errorDoc != null) {
+      aviso(context, errorDoc);
+      return;
+    }
+
+    setState(() => _consultandoIdentidad = true);
+    try {
+      final persona = await consultarIdentidad(
+        tipo: _tipoDocumento,
+        numero: dni.text.trim(),
+      );
+      if (!mounted) return;
+      setState(() {
+        nombre.text = persona.nombreCompleto;
+        telefono.text = persona.telefono;
+        direccion.text = persona.direccion;
+        _identidadConsultada = true;
+      });
+      aviso(context, 'Datos obtenidos del servicio de identidad');
+    } on IdentidadApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _identidadConsultada = false;
+        nombre.text = '';
+        telefono.text = '';
+        direccion.text = '';
+      });
+      aviso(context, e.mensaje);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _identidadConsultada = false;
+        nombre.text = '';
+        telefono.text = '';
+        direccion.text = '';
+      });
+      aviso(context, 'No se pudo consultar el servicio de identidad');
+    } finally {
+      if (mounted) setState(() => _consultandoIdentidad = false);
+    }
+  }
+
   /// La foto muestra el número escrito: el servidor pasa el cliente a verificado.
   /// Si falla (por ejemplo, el SQL todavía no está), queda pendiente.
   Future<void> _verificarPorFoto(String clienteId) async {
@@ -3028,6 +3090,13 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
   Future<void> _guardarCliente() async {
     if (_guardando) return;
     if (!_form.currentState!.validate()) return;
+    if (!editando && !_identidadConsultada) {
+      aviso(
+        context,
+        'Consulta primero el documento para obtener el nombre de la persona.',
+      );
+      return;
+    }
     final falta = _faltaDocumento;
     if (falta != null) {
       aviso(context, falta);
@@ -3201,19 +3270,6 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            Campo(
-              label: 'Nombres y apellidos',
-              controller: nombre,
-              readOnly: editando,
-              hint: 'María López',
-              ayuda: 'Como figura en el DNI',
-              validator: _validarNombre,
-              inputFormatters: [
-                FilteringTextInputFormatter.allow(
-                  RegExp(r"[a-zA-ZáéíóúÁÉÍÓÚüÜñÑ'’\- ]"),
-                ),
-              ],
-            ),
             Text(
               editando ? 'Documento' : 'Tipo de documento',
               style: const TextStyle(fontWeight: FontWeight.w800),
@@ -3227,7 +3283,10 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
               selected: {_tipoDocumento},
               onSelectionChanged: editando
                   ? null
-                  : (valor) => setState(() => _tipoDocumento = valor.first),
+                  : (valor) {
+                      _invalidarConsultaIdentidad();
+                      setState(() => _tipoDocumento = valor.first);
+                    },
             ),
             const SizedBox(height: 12),
             Campo(
@@ -3244,6 +3303,7 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
                   ? '9 caracteres, sin repetir otro cliente'
                   : '8 dígitos, sin repetir otro cliente',
               validator: _validarDni,
+              onChanged: editando ? null : (_) => _invalidarConsultaIdentidad(),
               inputFormatters: [
                 _tipoDocumento == 'carnet'
                     ? FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]'))
@@ -3253,19 +3313,51 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
                 ),
               ],
             ),
-            if (!editando && _tipoDocumento == 'dni')
-              Campo(
-                label: 'Dígito verificador del DNI',
-                controller: verificador,
-                hint: '1',
-                ayuda:
-                    'El número o letra que va después del guion, junto al DNI',
-                validator: _validarVerificador,
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'[0-9A-Za-z]')),
-                  LengthLimitingTextInputFormatter(1),
-                ],
+            if (!editando) ...[
+              const SizedBox(height: 4),
+              OutlinedButton.icon(
+                onPressed: _consultandoIdentidad || _guardando
+                    ? null
+                    : _consultarIdentidad,
+                icon: _consultandoIdentidad
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.badge_outlined),
+                label: Text(
+                  _consultandoIdentidad
+                      ? 'Consultando…'
+                      : 'Consultar documento',
+                ),
               ),
+              const SizedBox(height: 8),
+              Text(
+                _identidadConsultada
+                    ? 'Nombre, teléfono y dirección obtenidos del servicio. El nombre no se puede editar.'
+                    : 'Consulta el documento para traer nombre, teléfono y dirección. Sin eso no se puede guardar.',
+                style: TextStyle(color: CrediColors.muted, fontSize: 12),
+              ),
+              const SizedBox(height: 12),
+            ],
+            Campo(
+              label: 'Nombres y apellidos',
+              controller: nombre,
+              readOnly: true,
+              hint: editando
+                  ? null
+                  : 'Se completa al consultar el documento',
+              ayuda: editando
+                  ? 'Como figura en el DNI'
+                  : 'Sale del servicio de identidad; no se escribe a mano',
+              validator: _validarNombre,
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(
+                  RegExp(r"[a-zA-ZáéíóúÁÉÍÓÚüÜñÑ'’\- ]"),
+                ),
+              ],
+            ),
             Campo(
               label: 'Teléfono',
               controller: telefono,
@@ -3401,8 +3493,10 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
               texto: editando ? 'Guardar cambios' : 'Guardar cliente',
               onPressed:
                   _guardando ||
+                      _consultandoIdentidad ||
                       _faltaDocumento != null ||
-                      (!editando && !_consentimiento)
+                      (!editando && !_consentimiento) ||
+                      (!editando && !_identidadConsultada)
                   ? null
                   : _guardarCliente,
             ),
@@ -3430,10 +3524,110 @@ class _ClienteFormPageState extends State<ClienteFormPage> {
   }
 }
 
-class HistorialClientePage extends StatelessWidget {
+String _etiquetaAltaCliente(String verificacion) {
+  switch (verificacion) {
+    case 'verificado':
+      return 'DADO DE ALTA';
+    case 'rechazado':
+      return 'RECHAZADO';
+    default:
+      return 'PENDIENTE DE ALTA';
+  }
+}
+
+String _detalleAltaCliente(String verificacion) {
+  switch (verificacion) {
+    case 'verificado':
+      return 'Documento revisado. Puede recibir préstamos.';
+    case 'rechazado':
+      return 'El administrador rechazó el documento. No puede recibir préstamos.';
+    default:
+      return 'Falta la revisión del administrador. Aún no puede recibir préstamos.';
+  }
+}
+
+int _cuotasConRetraso(Prestamo p) =>
+    p.cuotas.where((c) => c.estado == EstadoCuota.vencida).length;
+
+bool _prestamoConRetraso(Prestamo p) =>
+    p.estado == EstadoPrestamo.atrasado || _cuotasConRetraso(p) > 0;
+
+List<Prestamo> _prestamosOrdenados(String clienteId) {
+  final lista = store.prestamosDe(clienteId);
+  lista.sort((a, b) {
+    final fa = parseFecha(a.fecha) ?? DateTime(2000);
+    final fb = parseFecha(b.fecha) ?? DateTime(2000);
+    final porFecha = fb.compareTo(fa);
+    if (porFecha != 0) return porFecha;
+    return b.codigo.compareTo(a.codigo);
+  });
+  return lista;
+}
+
+/// true = pagó después del vencimiento de la cuota; null = no se pudo comparar.
+bool? _pagoFueConRetraso(Pago pago, Prestamo? prestamo) {
+  if (prestamo == null || pago.cuotaNumero == null) return null;
+  Cuota? cuota;
+  for (final c in prestamo.cuotas) {
+    if (c.numero == pago.cuotaNumero) {
+      cuota = c;
+      break;
+    }
+  }
+  if (cuota == null) return null;
+  final fechaPago = parseFecha(pago.fecha);
+  final fechaVence = parseFecha(cuota.fecha);
+  if (fechaPago == null || fechaVence == null) return null;
+  final diaPago = DateTime(fechaPago.year, fechaPago.month, fechaPago.day);
+  final diaVence = DateTime(fechaVence.year, fechaVence.month, fechaVence.day);
+  return diaPago.isAfter(diaVence);
+}
+
+List<Pago> _pagosDelCliente(Cliente cliente) {
+  final ids = store.prestamosDe(cliente.id).map((p) => p.id).toSet();
+  final lista = store.pagos.where((p) {
+    if (p.prestamoId != null && p.prestamoId!.isNotEmpty) {
+      return ids.contains(p.prestamoId);
+    }
+    return p.clienteNombre == cliente.nombre;
+  }).toList();
+  lista.sort(
+    (a, b) => (parseFecha(b.fecha) ?? DateTime(2000)).compareTo(
+      parseFecha(a.fecha) ?? DateTime(2000),
+    ),
+  );
+  return lista;
+}
+
+class HistorialClientePage extends StatefulWidget {
   const HistorialClientePage({super.key, required this.cliente});
 
   final Cliente cliente;
+
+  @override
+  State<HistorialClientePage> createState() => _HistorialClientePageState();
+}
+
+class _HistorialClientePageState extends State<HistorialClientePage>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabs;
+
+  Cliente get cliente {
+    final vivos = store.clientes.where((c) => c.id == widget.cliente.id);
+    return vivos.isEmpty ? widget.cliente : vivos.first;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs = TabController(length: 3, vsync: this);
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
 
   /// Si debe una cuota, el mensaje habla de la más antigua; si no, es un saludo.
   String _mensajeParaCliente(Cliente cliente) {
@@ -3441,8 +3635,9 @@ class HistorialClientePage extends StatelessWidget {
     DateTime? fechaElegida;
     for (final p in store.prestamosDe(cliente.id)) {
       if (p.estado == EstadoPrestamo.cancelado ||
-          p.estado == EstadoPrestamo.finalizado)
+          p.estado == EstadoPrestamo.finalizado) {
         continue;
+      }
       final cuota = cuotaEnTurno(p);
       final vence = cuota == null ? null : parseFecha(cuota.fecha);
       if (cuota == null || vence == null) continue;
@@ -3451,203 +3646,446 @@ class HistorialClientePage extends StatelessWidget {
         fechaElegida = vence;
       }
     }
-    if (elegida != null)
+    if (elegida != null) {
       return mensajeDeCuota(cliente, elegida.key, elegida.value);
+    }
     final nombre = primerNombre(cliente.nombre);
     final yo = primerNombre(nombreDelPrestamista());
     return '${nombre.isEmpty ? 'Hola' : 'Hola $nombre'}, te escribe ${yo.isEmpty ? 'tu prestamista' : yo}. ';
   }
 
+  Future<void> _editarCliente() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ClienteFormPage(cliente: cliente),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
-    final lista = store.prestamosDe(cliente.id);
-    return Scaffold(
-      appBar: barra('Historial del cliente'),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Tarjeta(
-            child: Row(
-              children: [
-                AvatarIni(texto: cliente.iniciales, radio: 26),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        cliente.nombre,
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      Text(
-                        etiquetaDocumento(cliente.dni),
-                        style: TextStyle(color: CrediColors.muted),
-                      ),
-                      Text(
-                        cliente.telefono,
-                        style: TextStyle(
-                          color: CrediColors.muted,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final c = cliente;
+        return Scaffold(
+          appBar: AppBar(
+            elevation: 0,
+            centerTitle: true,
+            title: Text(
+              c.nombre,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+            ),
+            actions: [
+              IconButton(
+                tooltip: 'Editar cliente',
+                onPressed: _editarCliente,
+                icon: const Icon(Icons.edit_outlined),
+              ),
+            ],
+            bottom: TabBar(
+              controller: _tabs,
+              labelColor: CrediColors.vino,
+              unselectedLabelColor: CrediColors.muted,
+              indicatorColor: CrediColors.vino,
+              indicatorWeight: 3,
+              labelStyle: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 12,
+              ),
+              tabs: const [
+                Tab(
+                  icon: Icon(Icons.badge_outlined),
+                  text: 'Datos',
                 ),
-                IconButton(
-                  onPressed: () async {
-                    await Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => ClienteFormPage(cliente: cliente),
-                      ),
-                    );
-                    if (!context.mounted) return;
-                    Navigator.pushReplacement(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => HistorialClientePage(cliente: cliente),
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.edit_outlined),
+                Tab(
+                  icon: Icon(Icons.account_balance_wallet_outlined),
+                  text: 'Préstamos',
+                ),
+                Tab(
+                  icon: Icon(Icons.receipt_long_outlined),
+                  text: 'Historial',
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 10),
-          Row(
+          body: TabBarView(
+            controller: _tabs,
             children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: CrediColors.whatsapp,
-                    side: BorderSide(color: CrediColors.whatsapp),
-                  ),
-                  onPressed: () => abrirWhatsapp(
-                    context,
-                    cliente.telefono,
-                    _mensajeParaCliente(cliente),
-                  ),
-                  icon: const Icon(Icons.chat_outlined, size: 18),
-                  label: const Text('WhatsApp'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => llamarCliente(context, cliente.telefono),
-                  icon: const Icon(Icons.call_outlined, size: 18),
-                  label: const Text('Llamar'),
-                ),
-              ),
+              _tabDatosCliente(c),
+              _tabPrestamosCliente(c),
+              _tabHistorialPagosCliente(c),
             ],
           ),
-          const SizedBox(height: 12),
-          _FotosCliente(clienteId: cliente.id),
-          const SizedBox(height: 12),
-          OutlinedButton(
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => EstadoPrestamosPage(cliente: cliente),
-              ),
+        );
+      },
+    );
+  }
+
+  Widget _celdaDatoCliente(String etiqueta, String valor) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            etiqueta,
+            style: TextStyle(
+              color: CrediColors.muted,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
             ),
-            child: const Text('Ver estado de préstamos'),
           ),
-          const SizedBox(height: 12),
-          const Text(
-            'Préstamos y comportamiento de pago',
-            style: TextStyle(fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 8),
-          if (prestamosVigentesDe(store.prestamos, cliente.id).length >=
-              maximoPrestamosPorCliente)
-            Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: CrediColors.ambarSuave,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: CrediColors.ambar),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.warning_amber_rounded, color: CrediColors.ambar),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Text(
-                      'Tiene 2 préstamos vigentes: el máximo permitido. No se le puede dar otro hasta que termine uno.',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        height: 1.3,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          if (lista.isEmpty)
-            const EstadoVacio(
-              icono: Icons.credit_card_outlined,
-              titulo: 'Sin préstamos todavía',
-              detalle:
-                  'Cuando le registres un préstamo, aquí verás su comportamiento de pago.',
-            ),
-          ...lista.map(
-            (p) => Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Tarjeta(
-                color: ordenDelPrestamo(store.prestamos, p) == 2
-                    ? CrediColors.ambarSuave
-                    : null,
-                franja: p.estado == EstadoPrestamo.atrasado
-                    ? rojoAlerta
-                    : (ordenDelPrestamo(store.prestamos, p) == 2
-                          ? CrediColors.ambar
-                          : null),
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => DetallePrestamoPage(prestamo: p),
-                  ),
-                ),
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            ordenDelPrestamo(store.prestamos, p) == 2
-                                ? 'Préstamo #${p.codigo} · 2.º préstamo'
-                                : 'Préstamo #${p.codigo}',
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(
-                              soles(p.monto),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            ChipEstado(texto: etiquetaEstado(p.estado)),
-                          ],
-                        ),
-                      ],
-                    ),
-                    if (p.cuotas.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      BarraAvance(pagadas: p.pagadas, total: p.cuotas.length),
-                    ],
-                  ],
-                ),
-              ),
+          const SizedBox(height: 2),
+          Text(
+            valor.isEmpty ? '—' : valor,
+            style: const TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 13,
+              height: 1.25,
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _tabDatosCliente(Cliente c) {
+    final alta = _etiquetaAltaCliente(c.verificacion);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      children: [
+        Tarjeta(
+          franja: c.verificacion == 'verificado'
+              ? CrediColors.verde
+              : (c.verificacion == 'rechazado'
+                    ? CrediColors.rojo
+                    : CrediColors.ambar),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AvatarIni(texto: c.iniciales, radio: 24),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          c.nombre,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 16,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        ChipEstado(texto: alta),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _detalleAltaCliente(c.verificacion),
+                style: TextStyle(
+                  color: CrediColors.muted,
+                  fontSize: 12,
+                  height: 1.3,
+                ),
+              ),
+              Divider(height: 18, color: CrediColors.borde),
+              Row(
+                children: [
+                  Expanded(
+                    child: _celdaDatoCliente(
+                      'Documento',
+                      etiquetaDocumento(c.dni),
+                    ),
+                  ),
+                  Expanded(
+                    child: _celdaDatoCliente('Teléfono', c.telefono),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              _celdaDatoCliente('Dirección', c.direccion),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: CrediColors.whatsapp,
+                        side: BorderSide(color: CrediColors.whatsapp),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () => abrirWhatsapp(
+                        context,
+                        c.telefono,
+                        _mensajeParaCliente(c),
+                      ),
+                      icon: const Icon(Icons.chat_outlined, size: 18),
+                      label: const Text('WhatsApp'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () => llamarCliente(context, c.telefono),
+                      icon: const Icon(Icons.call_outlined, size: 18),
+                      label: const Text('Llamar'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        const Text(
+          'Documentos',
+          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+        ),
+        const SizedBox(height: 8),
+        _FotosCliente(clienteId: c.id),
+      ],
+    );
+  }
+
+  Widget _tabPrestamosCliente(Cliente c) {
+    final lista = _prestamosOrdenados(c.id);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+      children: [
+        if (prestamosVigentesDe(store.prestamos, c.id).length >=
+            maximoPrestamosPorCliente)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: CrediColors.ambarSuave,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: CrediColors.ambar),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.warning_amber_rounded, color: CrediColors.ambar),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'Tiene 2 préstamos vigentes: el máximo permitido. No se le puede dar otro hasta que termine uno.',
+                    style: TextStyle(fontWeight: FontWeight.w600, height: 1.3),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (lista.isEmpty)
+          const EstadoVacio(
+            icono: Icons.account_balance_wallet_outlined,
+            titulo: 'Sin préstamos todavía',
+            detalle:
+                'Cuando le registres un préstamo, aquí aparecerán del más reciente al más antiguo.',
+          )
+        else
+          Text(
+            '${lista.length} préstamo${lista.length == 1 ? '' : 's'} · del más reciente al más antiguo',
+            style: TextStyle(
+              color: CrediColors.muted,
+              fontWeight: FontWeight.w600,
+              fontSize: 12,
+            ),
+          ),
+        if (lista.isNotEmpty) const SizedBox(height: 10),
+        ...lista.map((p) {
+          final retraso = _prestamoConRetraso(p);
+          final vencidas = _cuotasConRetraso(p);
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Tarjeta(
+              color: retraso
+                  ? CrediColors.rojoSuave
+                  : (ordenDelPrestamo(store.prestamos, p) == 2
+                        ? CrediColors.ambarSuave
+                        : null),
+              franja: retraso
+                  ? rojoAlerta
+                  : (ordenDelPrestamo(store.prestamos, p) == 2
+                        ? CrediColors.ambar
+                        : CrediColors.verde),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => DetallePrestamoPage(prestamo: p),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        retraso
+                            ? Icons.warning_amber_rounded
+                            : Icons.check_circle_outline,
+                        size: 20,
+                        color: retraso ? CrediColors.rojo : CrediColors.verde,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          ordenDelPrestamo(store.prestamos, p) == 2
+                              ? 'Préstamo #${p.codigo} · 2.º'
+                              : 'Préstamo #${p.codigo}',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                      Text(
+                        soles(p.monto),
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      ChipEstado(texto: etiquetaEstado(p.estado)),
+                      ChipEstado(
+                        texto: retraso
+                            ? (vencidas > 0
+                                  ? 'RETRASO · $vencidas letra${vencidas == 1 ? '' : 's'}'
+                                  : 'CON RETRASO')
+                            : 'AL DÍA',
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${p.frecuencia} · desde ${p.fecha} · saldo ${soles(p.saldo)}',
+                    style: TextStyle(
+                      color: CrediColors.muted,
+                      fontSize: 12,
+                      height: 1.35,
+                    ),
+                  ),
+                  if (p.cuotas.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    BarraAvance(pagadas: p.pagadas, total: p.cuotas.length),
+                  ],
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+
+  Widget _tabHistorialPagosCliente(Cliente c) {
+    final movimientos = _pagosDelCliente(c);
+    final prestamos = {
+      for (final p in store.prestamosDe(c.id)) p.id: p,
+    };
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+      children: [
+        if (movimientos.isEmpty)
+          const EstadoVacio(
+            icono: Icons.receipt_long_outlined,
+            titulo: 'Sin pagos registrados',
+            detalle:
+                'Cuando anotes cobros de este cliente, verás aquí si pagó al día o con retraso.',
+          )
+        else
+          Text(
+            '${movimientos.length} pago${movimientos.length == 1 ? '' : 's'} · del más reciente al más antiguo',
+            style: TextStyle(
+              color: CrediColors.muted,
+              fontWeight: FontWeight.w600,
+              fontSize: 12,
+            ),
+          ),
+        if (movimientos.isNotEmpty) const SizedBox(height: 10),
+        ...movimientos.map((pago) {
+          final prestamo =
+              pago.prestamoId == null ? null : prestamos[pago.prestamoId];
+          final retraso = _pagoFueConRetraso(pago, prestamo);
+          final etiqueta = retraso == null
+              ? 'NO COMPARABLE'
+              : (retraso ? 'CON RETRASO' : 'AL DÍA');
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Tarjeta(
+              color: retraso == true ? CrediColors.rojoSuave : null,
+              franja: retraso == true
+                  ? CrediColors.rojo
+                  : (retraso == false ? CrediColors.verde : CrediColors.azul),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    retraso == true
+                        ? Icons.schedule
+                        : (retraso == false
+                              ? Icons.task_alt
+                              : Icons.help_outline),
+                    color: retraso == true
+                        ? CrediColors.rojo
+                        : (retraso == false
+                              ? CrediColors.verde
+                              : CrediColors.azul),
+                    size: 22,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          pago.detalle.isEmpty ? 'Pago de cuota' : pago.detalle,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          [
+                            pago.fecha,
+                            if (prestamo != null) '#${prestamo.codigo}',
+                            if (pago.cuotaNumero != null)
+                              'Cuota ${pago.cuotaNumero}',
+                          ].join(' · '),
+                          style: TextStyle(
+                            color: CrediColors.muted,
+                            fontSize: 12,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        ChipEstado(texto: etiqueta),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    soles(pago.monto),
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
     );
   }
 }
@@ -4553,7 +4991,7 @@ class _NuevoPrestamoPageState extends State<NuevoPrestamoPage> {
       if (!mounted) return;
       final nav = Navigator.of(context);
       nav.pushReplacement(
-        MaterialPageRoute(builder: (_) => CronogramaPage(prestamo: p)),
+        MaterialPageRoute(builder: (_) => DetallePrestamoPage(prestamo: p)),
       );
       if (firmarAhora == true) {
         nav.push(
@@ -5015,157 +5453,309 @@ class DetallePrestamoPage extends StatelessWidget {
 
   final Prestamo prestamo;
 
-  @override
-  Widget build(BuildContext context) {
-    final cliente = store.clienteDe(prestamo.clienteId);
-    final avance = prestamo.cuotas.isEmpty
-        ? 0.0
-        : prestamo.pagadas / prestamo.cuotas.length;
-    return Scaffold(
-      appBar: barra('Detalle del préstamo'),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+  Widget _celdaMetrica(String etiqueta, String valor) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            cliente.nombre,
-            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+            etiqueta,
+            style: TextStyle(
+              color: CrediColors.muted,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
           ),
+          const SizedBox(height: 2),
           Text(
-            'Préstamo #${prestamo.codigo}',
-            style: TextStyle(color: CrediColors.muted),
+            valor,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
           ),
-          const SizedBox(height: 12),
-          Tarjeta(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _fila('Monto', soles(prestamo.monto)),
-                _fila('Saldo', soles(prestamo.saldo)),
-                _fila('Tasa', '${prestamo.tasa.toStringAsFixed(0)}%'),
-                _fila('Frecuencia', prestamo.frecuencia),
-                _fila('Cuotas pagadas', '${prestamo.pagadas}'),
-                _fila(
-                  'Cuotas pendientes',
-                  '${prestamo.cuotas.length - prestamo.pagadas}',
-                ),
-                const SizedBox(height: 8),
-                const Text('Avance'),
-                const SizedBox(height: 6),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: LinearProgressIndicator(
-                    value: avance,
-                    minHeight: 8,
-                    color: CrediColors.vino,
-                    backgroundColor: CrediColors.rosaSuave,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                ChipEstado(texto: etiquetaEstado(prestamo.estado)),
-              ],
-            ),
-          ),
-          if ((prestamo.estado == EstadoPrestamo.activo ||
-                  prestamo.estado == EstadoPrestamo.atrasado) &&
-              cuotaEnTurno(prestamo) != null) ...[
-            const SizedBox(height: 12),
-            Tarjeta(
-              franja: prestamo.estado == EstadoPrestamo.atrasado
-                  ? rojoAlerta
-                  : null,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Siguiente cuota: #${cuotaEnTurno(prestamo)!.numero} · ${cuotaEnTurno(prestamo)!.fecha}',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 10),
-                  AccionesContacto(
-                    cliente: cliente,
-                    prestamo: prestamo,
-                    cuota: cuotaEnTurno(prestamo)!,
-                  ),
-                ],
-              ),
-            ),
-          ],
-          const SizedBox(height: 12),
-          TarjetaCompromiso(prestamo: prestamo),
-          const SizedBox(height: 12),
-          BotonVino(
-            texto: 'Ver cronograma',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => CronogramaPage(prestamo: prestamo),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton(
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => CompromisoPage(prestamo: prestamo),
-              ),
-            ),
-            child: const Text('Compromiso: firmar o imprimir'),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton(
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => HistorialPagosPage(prestamo: prestamo),
-              ),
-            ),
-            child: const Text('Historial de pagos'),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton(
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => ObservacionPage(prestamo: prestamo),
-              ),
-            ),
-            child: const Text('Registrar observación'),
-          ),
-          if (prestamo.estado == EstadoPrestamo.activo ||
-              prestamo.estado == EstadoPrestamo.atrasado) ...[
-            const SizedBox(height: 8),
-            _TacharPrestamo(prestamo: prestamo),
-          ],
-          if (prestamo.observaciones.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            const Text(
-              'Observaciones',
-              style: TextStyle(fontWeight: FontWeight.w800),
-            ),
-            ...prestamo.observaciones.map(
-              (o) => Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Tarjeta(child: Text(o)),
-              ),
-            ),
-          ],
         ],
       ),
     );
   }
 
-  Widget _fila(String a, String b) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(a, style: TextStyle(color: CrediColors.muted)),
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final coincidencias = store.prestamos.where((p) => p.id == prestamo.id);
+        final actual = coincidencias.isEmpty ? prestamo : coincidencias.first;
+        final cliente = store.clienteDe(actual.clienteId);
+        final avance = actual.cuotas.isEmpty
+            ? 0.0
+            : actual.pagadas / actual.cuotas.length;
+        final siguiente = cuotaEnTurno(actual);
+        final pendientes = actual.cuotas.length - actual.pagadas;
+
+        return Scaffold(
+          appBar: barra('Detalle del préstamo'),
+          body: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+            children: [
+              Tarjeta(
+                franja: actual.estado == EstadoPrestamo.atrasado
+                    ? rojoAlerta
+                    : CrediColors.vino,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                cliente.nombre,
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Préstamo #${actual.codigo} · ${actual.frecuencia}',
+                                style: TextStyle(
+                                  color: CrediColors.muted,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        ChipEstado(texto: etiquetaEstado(actual.estado)),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _celdaMetrica('Monto', soles(actual.monto)),
+                        ),
+                        Expanded(
+                          child: _celdaMetrica('Saldo', soles(actual.saldo)),
+                        ),
+                        Expanded(
+                          child: _celdaMetrica(
+                            'Tasa',
+                            '${actual.tasa.toStringAsFixed(0)}%',
+                          ),
+                        ),
+                      ],
+                    ),
+                    Divider(height: 16, color: CrediColors.borde),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _celdaMetrica(
+                            'Pagadas',
+                            '${actual.pagadas} de ${actual.cuotas.length}',
+                          ),
+                        ),
+                        Expanded(
+                          child: _celdaMetrica('Pendientes', '$pendientes'),
+                        ),
+                        Expanded(
+                          child: _celdaMetrica(
+                            'Avance',
+                            '${(avance * 100).round()}%',
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: avance,
+                        minHeight: 6,
+                        color: CrediColors.vino,
+                        backgroundColor: CrediColors.rosaSuave,
+                      ),
+                    ),
+                    if ((actual.estado == EstadoPrestamo.activo ||
+                            actual.estado == EstadoPrestamo.atrasado) &&
+                        siguiente != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: CrediColors.superficieAlt,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Siguiente · #${siguiente.numero} · ${siguiente.fecha}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            AccionesContacto(
+                              cliente: cliente,
+                              prestamo: actual,
+                              cuota: siguiente,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Cronograma',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '${actual.cuotas.length} letras',
+                    style: TextStyle(
+                      color: CrediColors.muted,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              _ComprobantesPrestamo(
+                prestamo: actual,
+                marca: actual.cuotas.fold<int>(
+                  0,
+                  (suma, c) => suma + (c.montoPagado * 100).round(),
+                ),
+              ),
+              if (actual.cuotas.isEmpty)
+                Text(
+                  'Este préstamo aún no tiene cuotas cargadas.',
+                  style: TextStyle(color: CrediColors.muted),
+                ),
+              ...actual.cuotas.map((c) {
+                final pagada =
+                    c.saldoPendiente <= 0.001 || c.estado == EstadoCuota.pagada;
+                final vencida = !pagada && c.estado == EstadoCuota.vencida;
+                final parcial = !pagada && !vencida && c.montoPagado > 0;
+                final estado = pagada
+                    ? 'PAGADA'
+                    : vencida
+                    ? 'VENCIDA'
+                    : parcial
+                    ? 'ABONO'
+                    : 'PENDIENTE';
+                final colorCuota = pagada
+                    ? CrediColors.verdeSuave
+                    : vencida
+                    ? CrediColors.rojoSuave
+                    : parcial
+                    ? CrediColors.ambarSuave
+                    : CrediColors.superficie;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Tarjeta(
+                    color: colorCuota,
+                    franja: vencida
+                        ? CrediColors.rojo
+                        : (pagada ? CrediColors.verde : null),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 36,
+                          child: Text(
+                            '#${c.numero.toString().padLeft(2, '0')}',
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            c.fecha,
+                            style: TextStyle(
+                              color: CrediColors.muted,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          soles(c.saldoPendiente),
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        const SizedBox(width: 8),
+                        ChipEstado(texto: estado),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+              const SizedBox(height: 10),
+              if (actual.saldo > 0.001)
+                BotonVino(
+                  texto: 'Registrar pago',
+                  onPressed: () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => RegistrarPagoPage(prestamo: actual),
+                      ),
+                    );
+                    await _cargarDatosUsuarioIniciales();
+                  },
+                )
+              else
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: ChipEstado(texto: 'FINALIZADO'),
+                ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => ObservacionPage(prestamo: actual),
+                  ),
+                ),
+                child: const Text('Registrar observación'),
+              ),
+              if (actual.estado == EstadoPrestamo.activo ||
+                  actual.estado == EstadoPrestamo.atrasado) ...[
+                const SizedBox(height: 8),
+                _TacharPrestamo(prestamo: actual),
+              ],
+              if (actual.observaciones.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                const Text(
+                  'Observaciones',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                ...actual.observaciones.map(
+                  (o) => Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Tarjeta(child: Text(o)),
+                  ),
+                ),
+              ],
+            ],
           ),
-          Text(b, style: const TextStyle(fontWeight: FontWeight.w700)),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -7229,56 +7819,86 @@ class CobrosPage extends StatefulWidget {
 
 class _CobrosPageState extends State<CobrosPage> {
   static const _meses = [
-    'enero',
-    'febrero',
-    'marzo',
-    'abril',
-    'mayo',
-    'junio',
-    'julio',
-    'agosto',
-    'septiembre',
-    'octubre',
-    'noviembre',
-    'diciembre',
+    'Enero',
+    'Febrero',
+    'Marzo',
+    'Abril',
+    'Mayo',
+    'Junio',
+    'Julio',
+    'Agosto',
+    'Septiembre',
+    'Octubre',
+    'Noviembre',
+    'Diciembre',
   ];
-  String modo = 'mes';
-  DateTimeRange? rango;
+  static const _diasSemana = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 
-  Future<void> _elegirRango() async {
-    final h = DateTime.now();
-    final r = await showDateRangePicker(
-      context: context,
-      firstDate: DateTime(2024),
-      lastDate: DateTime(h.year + 1, 12, 31),
-      initialDateRange: rango,
-      helpText: 'Selecciona el rango de cobros',
-      saveText: 'Aplicar',
-    );
-    if (r != null) {
-      setState(() {
-        rango = r;
-        modo = 'rango';
-      });
-    }
+  late DateTime _mes;
+  late DateTime _diaSeleccionado;
+
+  @override
+  void initState() {
+    super.initState();
+    final ahora = DateTime.now();
+    _mes = DateTime(ahora.year, ahora.month);
+    _diaSeleccionado = DateTime(ahora.year, ahora.month, ahora.day);
   }
 
-  Widget _stat(String valor, String etiqueta) {
-    return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            valor,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-          ),
-          Text(
-            etiqueta,
-            style: TextStyle(color: CrediColors.muted, fontSize: 12),
-          ),
-        ],
-      ),
-    );
+  DateTime _soloDia(DateTime d) => DateTime(d.year, d.month, d.day);
+
+  Map<DateTime, List<MapEntry<Prestamo, Cuota>>> _cuotasDelMes(DateTime mes) {
+    final mapa = <DateTime, List<MapEntry<Prestamo, Cuota>>>{};
+    for (final p in store.prestamos) {
+      if (p.estado == EstadoPrestamo.cancelado) continue;
+      for (final c in p.cuotas) {
+        final f = parseFecha(c.fecha);
+        if (f == null) continue;
+        if (f.year != mes.year || f.month != mes.month) continue;
+        final dia = _soloDia(f);
+        mapa.putIfAbsent(dia, () => []).add(MapEntry(p, c));
+      }
+    }
+    return mapa;
+  }
+
+  double _montoDia(List<MapEntry<Prestamo, Cuota>> items, {bool soloSaldo = true}) {
+    var total = 0.0;
+    for (final e in items) {
+      total += soloSaldo ? e.value.saldoPendiente : e.value.monto;
+    }
+    return total;
+  }
+
+  bool _tieneVencida(List<MapEntry<Prestamo, Cuota>> items) =>
+      items.any((e) => e.value.estado == EstadoCuota.vencida);
+
+  bool _todoPagado(List<MapEntry<Prestamo, Cuota>> items) =>
+      items.isNotEmpty &&
+      items.every(
+        (e) =>
+            e.value.estado == EstadoCuota.pagada ||
+            e.value.saldoPendiente <= 0.001,
+      );
+
+  void _mesAnterior() {
+    setState(() {
+      _mes = DateTime(_mes.year, _mes.month - 1);
+      if (_diaSeleccionado.year != _mes.year ||
+          _diaSeleccionado.month != _mes.month) {
+        _diaSeleccionado = DateTime(_mes.year, _mes.month, 1);
+      }
+    });
+  }
+
+  void _mesSiguiente() {
+    setState(() {
+      _mes = DateTime(_mes.year, _mes.month + 1);
+      if (_diaSeleccionado.year != _mes.year ||
+          _diaSeleccionado.month != _mes.month) {
+        _diaSeleccionado = DateTime(_mes.year, _mes.month, 1);
+      }
+    });
   }
 
   @override
@@ -7286,173 +7906,379 @@ class _CobrosPageState extends State<CobrosPage> {
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) {
-        final h = DateTime.now();
-        DateTime? desde;
-        DateTime? hasta;
-        var periodo = 'Todo el historial';
-        if (modo == 'mes') {
-          desde = DateTime(h.year, h.month, 1);
-          hasta = DateTime(h.year, h.month + 1, 0);
-          periodo = '${_meses[h.month - 1]} ${h.year}';
-        } else if (modo == 'rango' && rango != null) {
-          desde = rango!.start;
-          hasta = rango!.end;
-          periodo = '${fechaTexto(desde)} – ${fechaTexto(hasta)}';
-        }
-        final lista = store.pagosEntre(desde, hasta);
-        final total = lista.fold<double>(0, (s, p) => s + p.monto);
-        final promedio = lista.isEmpty ? 0.0 : total / lista.length;
+        final porDia = _cuotasDelMes(_mes);
+        final diasMes = DateTime(_mes.year, _mes.month + 1, 0).day;
+        final offset = DateTime(_mes.year, _mes.month, 1).weekday - 1;
+        final celdas = offset + diasMes;
+        final filas = ((celdas + 6) / 7).floor();
+        final hoy = _soloDia(DateTime.now());
+        final delDia = porDia[_diaSeleccionado] ?? const [];
+        final porCobrarMes = porDia.values.fold<double>(
+          0,
+          (s, items) => s + _montoDia(items),
+        );
+        final letrasMes = porDia.values.fold<int>(0, (s, items) => s + items.length);
+        final delDiaPendientes = delDia
+            .where((e) => e.value.saldoPendiente > 0.001)
+            .toList();
+        final totalDia = _montoDia(delDiaPendientes);
 
         return Scaffold(
-          appBar: barra(
-            'Cobros por periodo',
-            atras: !widget.enPestana,
-            actions: [
-              IconButton(
-                tooltip: 'Guardar para Excel',
-                icon: const Icon(Icons.file_download_outlined),
-                onPressed: lista.isEmpty
-                    ? () => aviso(
-                        context,
-                        'No hay cobros en este periodo para guardar.',
-                      )
-                    : () => guardarArchivoExcel(
-                        context,
-                        'cobros_${periodo.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_')}',
-                        csvCobros(lista),
-                      ),
-              ),
-            ],
-          ),
+          appBar: barra('Calendario', atras: !widget.enPestana),
           body: ListView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
             children: [
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    FiltroChip(
-                      texto: 'Este mes',
-                      activo: modo == 'mes',
-                      onTap: () => setState(() => modo = 'mes'),
-                    ),
-                    FiltroChip(
-                      texto: modo == 'rango' && rango != null
-                          ? periodo
-                          : 'Rango de fechas',
-                      activo: modo == 'rango',
-                      onTap: _elegirRango,
-                    ),
-                    FiltroChip(
-                      texto: 'Todo',
-                      activo: modo == 'todo',
-                      onTap: () => setState(() => modo = 'todo'),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
               Tarjeta(
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      periodo.isEmpty
-                          ? ''
-                          : periodo[0].toUpperCase() + periodo.substring(1),
-                      style: TextStyle(
-                        color: CrediColors.muted,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      soles(total),
-                      style: TextStyle(
-                        fontSize: 30,
-                        fontWeight: FontWeight.w800,
-                        color: CrediColors.verde,
-                      ),
-                    ),
-                    Text(
-                      'Total cobrado',
-                      style: TextStyle(color: CrediColors.muted),
-                    ),
-                    const SizedBox(height: 14),
                     Row(
                       children: [
-                        _stat('${lista.length}', 'Pagos'),
-                        _stat(soles(promedio), 'Promedio por pago'),
+                        IconButton(
+                          tooltip: 'Mes anterior',
+                          onPressed: _mesAnterior,
+                          icon: const Icon(Icons.chevron_left),
+                        ),
+                        Expanded(
+                          child: Text(
+                            '${_meses[_mes.month - 1]} ${_mes.year}',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Mes siguiente',
+                          onPressed: _mesSiguiente,
+                          icon: const Icon(Icons.chevron_right),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            children: [
+                              Text(
+                                soles(porCobrarMes),
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: CrediColors.vino,
+                                ),
+                              ),
+                              Text(
+                                'Por cobrar en el mes',
+                                style: TextStyle(
+                                  color: CrediColors.muted,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Expanded(
+                          child: Column(
+                            children: [
+                              Text(
+                                '$letrasMes',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                'Letras del mes',
+                                style: TextStyle(
+                                  color: CrediColors.muted,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        for (final d in _diasSemana)
+                          Expanded(
+                            child: Text(
+                              d,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: CrediColors.muted,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    for (var fila = 0; fila < filas; fila++)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Row(
+                          children: [
+                            for (var col = 0; col < 7; col++)
+                              Expanded(
+                                child: Builder(
+                                  builder: (_) {
+                                    final indice = fila * 7 + col;
+                                    final diaNum = indice - offset + 1;
+                                    if (diaNum < 1 || diaNum > diasMes) {
+                                      return const SizedBox(height: 54);
+                                    }
+                                    final fecha = DateTime(
+                                      _mes.year,
+                                      _mes.month,
+                                      diaNum,
+                                    );
+                                    final items =
+                                        porDia[fecha] ??
+                                        const <MapEntry<Prestamo, Cuota>>[];
+                                    final seleccionado =
+                                        fecha == _diaSeleccionado;
+                                    final esHoy = fecha == hoy;
+                                    final vencidas = _tieneVencida(items);
+                                    final pagadas = _todoPagado(items);
+                                    Color? fondo;
+                                    Color? borde;
+                                    Color textoCantidad = CrediColors.muted;
+                                    if (seleccionado) {
+                                      fondo = CrediColors.rosaSuave;
+                                      borde = CrediColors.vino;
+                                    } else if (items.isNotEmpty) {
+                                      if (vencidas) {
+                                        fondo = CrediColors.rojoSuave;
+                                        textoCantidad = CrediColors.rojo;
+                                      } else if (pagadas) {
+                                        fondo = CrediColors.verdeSuave;
+                                        textoCantidad = CrediColors.verde;
+                                      } else {
+                                        fondo = CrediColors.ambarSuave;
+                                        textoCantidad = CrediColors.ambar;
+                                      }
+                                    } else if (esHoy) {
+                                      borde = CrediColors.vinoSuave;
+                                    }
+                                    return Padding(
+                                      padding: const EdgeInsets.all(2),
+                                      child: Material(
+                                        color: fondo ?? Colors.transparent,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          side: BorderSide(
+                                            color:
+                                                borde ?? Colors.transparent,
+                                            width: seleccionado ? 1.5 : 1,
+                                          ),
+                                        ),
+                                        child: InkWell(
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          onTap: () => setState(
+                                            () => _diaSeleccionado = fecha,
+                                          ),
+                                          child: SizedBox(
+                                            height: 54,
+                                            child: Column(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.center,
+                                              children: [
+                                                Text(
+                                                  '$diaNum',
+                                                  style: TextStyle(
+                                                    fontWeight: FontWeight.w800,
+                                                    fontSize: 13,
+                                                    color: seleccionado
+                                                        ? CrediColors.vino
+                                                        : CrediColors.texto,
+                                                  ),
+                                                ),
+                                                if (items.isNotEmpty)
+                                                  Text(
+                                                    '${items.length}',
+                                                    style: TextStyle(
+                                                      fontSize: 10,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: textoCantidad,
+                                                    ),
+                                                  )
+                                                else if (esHoy)
+                                                  Container(
+                                                    width: 5,
+                                                    height: 5,
+                                                    decoration: BoxDecoration(
+                                                      color: CrediColors.vino,
+                                                      shape: BoxShape.circle,
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 4,
+                      children: [
+                        _leyenda(CrediColors.ambarSuave, 'Por cobrar'),
+                        _leyenda(CrediColors.rojoSuave, 'Vencido'),
+                        _leyenda(CrediColors.verdeSuave, 'Pagado'),
                       ],
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: 14),
-              const Text(
-                'Detalle de cobros',
-                style: TextStyle(fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 8),
-              if (lista.isEmpty)
-                const EstadoVacio(
-                  icono: Icons.payments_outlined,
-                  titulo: 'Todavía no hay cobros aquí',
-                  detalle:
-                      'Cuando anotes un pago, aparecerá en esta lista con su fecha y monto.',
-                ),
-              ...lista.map(
-                (p) => Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Tarjeta(
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: CrediColors.verdeSuave,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(
-                            Icons.payments_outlined,
-                            color: CrediColors.verde,
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                p.clienteNombre,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              Text(
-                                p.detalle,
-                                style: TextStyle(
-                                  color: CrediColors.muted,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Text(
-                          soles(p.monto),
-                          style: const TextStyle(fontWeight: FontWeight.w800),
-                        ),
-                      ],
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      fechaTexto(_diaSeleccionado) == fechaTexto(hoy)
+                          ? 'Hoy'
+                          : fechaTexto(_diaSeleccionado),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                      ),
                     ),
                   ),
-                ),
+                  if (delDia.isNotEmpty)
+                    Text(
+                      delDiaPendientes.isEmpty
+                          ? 'Todo cobrado'
+                          : '${delDiaPendientes.length} · ${soles(totalDia)}',
+                      style: TextStyle(
+                        color: delDiaPendientes.isEmpty
+                            ? CrediColors.verde
+                            : CrediColors.vino,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12,
+                      ),
+                    ),
+                ],
               ),
+              const SizedBox(height: 8),
+              if (delDia.isEmpty)
+                const EstadoVacio(
+                  icono: Icons.event_available_outlined,
+                  titulo: 'Sin letras este día',
+                  detalle:
+                      'No hay cuotas programadas para la fecha seleccionada.',
+                )
+              else
+                ...delDia.map((e) {
+                  final p = e.key;
+                  final c = e.value;
+                  final cliente = store.clienteDe(p.clienteId);
+                  final pagada =
+                      c.saldoPendiente <= 0.001 ||
+                      c.estado == EstadoCuota.pagada;
+                  final vencida = !pagada && c.estado == EstadoCuota.vencida;
+                  final estado = pagada
+                      ? 'PAGADA'
+                      : vencida
+                      ? 'VENCIDA'
+                      : 'PENDIENTE';
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Tarjeta(
+                      color: pagada
+                          ? CrediColors.verdeSuave
+                          : (vencida ? CrediColors.rojoSuave : null),
+                      franja: pagada
+                          ? CrediColors.verde
+                          : (vencida ? CrediColors.rojo : CrediColors.ambar),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => DetallePrestamoPage(prestamo: p),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  cliente.nombre,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '#${p.codigo} · Cuota ${c.numero}',
+                                  style: TextStyle(
+                                    color: CrediColors.muted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                soles(
+                                  pagada ? c.monto : c.saldoPendiente,
+                                ),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              ChipEstado(texto: estado),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
             ],
           ),
         );
       },
+    );
+  }
+
+  Widget _leyenda(Color color, String texto) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(3),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          texto,
+          style: TextStyle(color: CrediColors.muted, fontSize: 11),
+        ),
+      ],
     );
   }
 }

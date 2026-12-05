@@ -50,3 +50,7 @@ app.*.map.json
 .vscode/
 
 .widget_preview/
+
+# API de identidad (Node)
+api-identidad/.env
+api-identidad/node_modules/
